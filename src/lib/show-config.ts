@@ -27,9 +27,44 @@ export const SHOW = {
   storyHeight: 1920,
 } as const;
 
-export const SHOW_SPONSORS = ["Modern Litho", "C&S Employment Solutions", "WNB Lighting and Sound"] as const;
+/** Edit this list to change the credit line. The last name is the one after "and". */
+export const SHOW_SPONSORS = [
+  "1MORE24",
+  "WNB Lighting and Sound",
+  "Modern Litho",
+  "C&S Employment Solutions",
+] as const;
+
+export function sponsorCredit(names: readonly string[] = SHOW_SPONSORS): string {
+  if (names.length === 0) return "Sponsored by";
+  if (names.length === 1) return `Sponsored by ${names[0]}`;
+  if (names.length === 2) return `Sponsored by ${names[0]} and ${names[1]}`;
+  return `Sponsored by ${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+export const DOORS_LINE = "Doors: 4 PM early admission ($25 & $50 tickets) · 5 PM general admission";
+
+export const EARLY_ADMISSION = {
+  card: "Early entry 4 PM",
+  detail: "4:00 PM CT",
+  stripe: "Early admission 4:00 PM CT.",
+  email: "Entry: 4:00 PM CT early admission",
+} as const;
+
+export const GENERAL_DOORS = {
+  card: "Doors 5 PM",
+  detail: "5:00 PM CT",
+  stripe: "Doors 5:00 PM CT.",
+  email: "Entry: 5:00 PM CT general admission",
+} as const;
+
+export function ticketEntryCopy(perks: readonly string[]) {
+  return perks.includes("early-admission") ? EARLY_ADMISSION : GENERAL_DOORS;
+}
 
 export const TICKET_PERKS = {
+  "early-admission": { label: "Early admission", flag: "EARLY ADMISSION", detail: "4:00 PM CT" },
+  doors: { label: "Doors", flag: "DOORS", detail: "5:00 PM CT" },
   "early-access": { label: "Early access", flag: "EARLY ACCESS" },
   "meet-greet": { label: "Meet & greet", flag: "MEET & GREET", detail: "After the show" },
   shirt: { label: "Shirt", flag: "SHIRT" },
@@ -54,24 +89,24 @@ export const TICKET_TIERS: readonly TicketTier[] = [
     id: "ga",
     name: "General Admission",
     priceCents: 1500,
-    summary: "Entry to SET APART.",
-    perks: [],
+    summary: "Entry to SET APART. Doors at 5:00 PM CT.",
+    perks: ["doors"],
     collectShirtSize: false,
   },
   {
     id: "ga-meet",
     name: "GA + Meet & Greet with #Hero",
     priceCents: 2500,
-    summary: "Entry and a meet & greet with #Hero after the show.",
-    perks: ["meet-greet"],
+    summary: "Early admission at 4:00 PM CT and a meet & greet with #Hero after the show.",
+    perks: ["early-admission", "meet-greet"],
     collectShirtSize: false,
   },
   {
     id: "ga-shirt",
     name: "GA + Meet & Greet + event t-shirt",
     priceCents: 5000,
-    summary: "Entry, a meet & greet with #Hero after the show, and an event t-shirt.",
-    perks: ["meet-greet", "shirt"],
+    summary: "Early admission at 4:00 PM CT, a meet & greet with #Hero after the show, and an event t-shirt.",
+    perks: ["early-admission", "meet-greet", "shirt"],
     collectShirtSize: true,
   },
 ];

@@ -52,6 +52,10 @@ export default async function TicketSuccessPage({
               <dt>Quantity</dt>
               <dd>{confirmed.quantity}</dd>
             </div>
+            <div className="flex justify-between gap-4">
+              <dt>Entry</dt>
+              <dd className="text-right">{confirmed.entry}</dd>
+            </div>
             {confirmed.shirtSize && (
               <div className="flex justify-between gap-4">
                 <dt>Shirt size</dt>

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { describePerks } from "@/lib/show-codes";
-import { SHOW, formatDollars, perkStorage, ticketsOnSale } from "@/lib/show-config";
+import { SHOW, formatDollars, perkStorage, ticketEntryCopy, ticketsOnSale } from "@/lib/show-config";
 import { requestIsSameOrigin, siteOriginFromRequest } from "@/lib/show-http";
 import { parseTicketFields } from "@/lib/show-input";
 import { showStripeSecret } from "@/lib/show-stripe";
@@ -70,6 +70,7 @@ export async function POST(request: Request) {
     orderId = reserved.id;
     const perks = describePerks(tier.perks, shirtSize).join(", ");
     const description = [
+      ticketEntryCopy(tier.perks).stripe,
       perks || tier.summary,
       priced.mode === "included" && priced.taxCents > 0
         ? `Includes ${formatDollars(priced.taxCents)} ${ELDON_SALES_TAX_LABEL}.`

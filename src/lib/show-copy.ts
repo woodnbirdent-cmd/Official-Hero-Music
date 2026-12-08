@@ -1,5 +1,5 @@
 import { describePerks, parsePerkIds, ticketCheckinUrl } from "./show-codes";
-import { SHOW, SHOW_SPONSORS, businessSponsorTier, formatDollars } from "./show-config";
+import { DOORS_LINE, SHOW, businessSponsorTier, formatDollars, sponsorCredit, ticketEntryCopy } from "./show-config";
 import { ELDON_SALES_TAX_LABEL } from "./show-tax";
 import type { ShowOrder, ShowTicket } from "./show-types";
 
@@ -20,13 +20,13 @@ function escapeHtml(value: string): string {
 function eventLines(): string[] {
   return [
     SHOW.name,
-    `Presented by ${SHOW.presenters}`,
     `Featuring ${SHOW.headliner}`,
     `With ${SHOW.withLine}`,
     SHOW.dateLabel,
     SHOW.timeLabel,
+    DOORS_LINE,
     SHOW.location,
-    `Sponsored by ${SHOW_SPONSORS.join(", ")}`,
+    sponsorCredit(),
   ];
 }
 
@@ -53,7 +53,9 @@ function paragraph(lines: string[]): string {
 }
 
 export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody {
-  const perks = describePerks(parsePerkIds(order.perks), order.shirtSize);
+  const perkIds = parsePerkIds(order.perks);
+  const perks = describePerks(perkIds, order.shirtSize);
+  const entry = ticketEntryCopy(perkIds).email;
   const blocks = tickets.map((ticket, index) => {
     const url = ticketCheckinUrl(order.siteOrigin || "https://officialheromusic.com", ticket.code);
     const contentId = `ticket-qr-${index + 1}`;
@@ -64,11 +66,13 @@ export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody 
     "",
     `Tickets for ${order.buyerName}`,
     order.tierName,
+    entry,
     ...perks,
     ...ticketMoneyLines(order),
     "",
     ...blocks.flatMap((block, index) => [
       `Ticket ${index + 1} of ${blocks.length}`,
+      entry,
       `Code: ${block.ticket.code}`,
       block.url,
       "",
@@ -78,10 +82,11 @@ export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody 
   const html = [
     `<div style="background:#ffffff;color:#111;padding:24px;">`,
     paragraph(eventLines()),
-    paragraph([`Tickets for ${order.buyerName}`, order.tierName, ...perks, ...ticketMoneyLines(order)]),
+    paragraph([`Tickets for ${order.buyerName}`, order.tierName, entry, ...perks, ...ticketMoneyLines(order)]),
     ...blocks.map(
       (block, index) => `<div style="margin:20px 0;padding:16px;border:2px solid #111;">
         <p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:18px;font-weight:700;">Ticket ${index + 1} of ${blocks.length}</p>
+        <p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:16px;font-weight:700;">${escapeHtml(entry)}</p>
         <p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:16px;">Code: ${escapeHtml(block.ticket.code)}</p>
         <img src="cid:${block.contentId}" alt="QR code for ${escapeHtml(block.ticket.code)}" width="280" height="280" />
         <p style="margin:12px 0 0;font-family:Arial,sans-serif;font-size:14px;">${escapeHtml(block.url)}</p>

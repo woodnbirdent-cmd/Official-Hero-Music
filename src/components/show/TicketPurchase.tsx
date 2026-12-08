@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SHIRT_SIZES, TICKET_MAX_QUANTITY, TICKET_TIERS, formatDollars } from "@/lib/show-config";
+import { SHIRT_SIZES, TICKET_MAX_QUANTITY, TICKET_TIERS, formatDollars, ticketEntryCopy } from "@/lib/show-config";
 import { describePerks } from "@/lib/show-codes";
 import { ELDON_SALES_TAX_LABEL, priceTicketOrder, type TicketTaxMode } from "@/lib/show-tax";
 import type { TicketAvailability } from "@/lib/show-types";
@@ -115,11 +115,15 @@ export default function TicketPurchase({
           const quantity = quantities[tier.id] ?? 1;
           const displayQuantity = open ? quantity : 1;
           const priced = priceTicketOrder(tier.priceCents, displayQuantity, taxMode);
-          const perks = describePerks(tier.perks);
+          const entry = ticketEntryCopy(tier.perks);
+          const perks = describePerks(tier.perks).filter(
+            (perk) => !perk.startsWith("Early admission") && !perk.startsWith("Doors"),
+          );
           return (
             <article key={tier.id} data-tier={tier.id} className="border border-[#f6efe4]/25 bg-black/25 p-5">
               <p className="text-3xl font-black text-white">{formatDollars(tier.priceCents)}</p>
               <h3 className="mt-1 text-lg font-bold uppercase tracking-wide text-[#f6efe4]">{tier.name}</h3>
+              <p className="mt-3 text-sm font-bold uppercase tracking-wide text-[#ff4b4b]">{entry.card}</p>
               <p className="mt-3 text-sm leading-6 text-[#f6efe4]/80">{tier.summary}</p>
               {perks.length > 0 && (
                 <ul className="mt-3 space-y-1 text-sm text-white">

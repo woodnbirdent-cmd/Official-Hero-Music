@@ -1,6 +1,8 @@
 import "server-only";
 import Stripe from "stripe";
 import { sendOrderBuyerEmail, sendOrderOwnerEmail } from "@/lib/show-email";
+import { parsePerkIds } from "@/lib/show-codes";
+import { ticketEntryCopy } from "@/lib/show-config";
 import { isCheckoutSessionId, showStripeSecret } from "@/lib/show-stripe";
 import {
   ShowError,
@@ -88,6 +90,7 @@ export type CheckoutConfirmation =
       orderId: number;
       email: string;
       tierName: string;
+      entry: string;
       shirtSize: string;
       quantity: number;
       taxCents: number;
@@ -116,6 +119,7 @@ export async function confirmCheckoutSession(sessionId: string): Promise<Checkou
       orderId: order.id,
       email: order.buyerEmail,
       tierName: order.tierName,
+      entry: order.kind === "ticket" ? ticketEntryCopy(parsePerkIds(order.perks)).email : "",
       shirtSize: order.shirtSize,
       quantity: order.quantity,
       taxCents: order.taxCents,

@@ -4,7 +4,7 @@ import Image from "next/image";
 import SponsorshipForms from "@/components/show/SponsorshipForms";
 import TicketPurchase from "@/components/show/TicketPurchase";
 import VolunteerForm from "@/components/show/VolunteerForm";
-import { SHOW, SHOW_SPONSORS } from "@/lib/show-config";
+import { DOORS_LINE, SHOW, SHOW_SPONSORS, sponsorCredit } from "@/lib/show-config";
 import { ticketAvailability } from "@/lib/show-store";
 import { ELDON_SALES_TAX_LABEL, ticketTaxMode } from "@/lib/show-tax";
 
@@ -58,9 +58,14 @@ export default async function SetApartPage({
   return (
     <div className="bg-[#14060a] text-[#f6efe4]">
       <div className="mx-auto max-w-6xl px-4 py-10 md:py-14">
-        <p className="text-center text-[11px] font-bold uppercase tracking-[0.28em] text-[#f6efe4]/80">
-          {SHOW.presenters} present
-        </p>
+        <p className="mx-auto max-w-2xl text-center text-sm leading-6 text-[#f6efe4]/90">{sponsorCredit()}</p>
+        <ul className="mx-auto mt-4 flex max-w-3xl flex-wrap items-center justify-center gap-x-5 gap-y-2">
+          {SHOW_SPONSORS.map((name) => (
+            <li key={name} className="text-xs font-bold uppercase tracking-[0.16em] text-[#f6efe4]">
+              {name}
+            </li>
+          ))}
+        </ul>
 
         <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:gap-12">
           <div className="mx-auto w-full max-w-md lg:max-w-none">
@@ -100,9 +105,7 @@ export default async function SetApartPage({
             <p className="mt-1 text-center text-xs font-bold uppercase tracking-[0.14em] text-[#f6efe4]/80">
               {SHOW.address}
             </p>
-            <p className="mt-4 text-center text-sm leading-6 text-[#f6efe4]/80">
-              Sponsored by {SHOW_SPONSORS.join(", ")}.
-            </p>
+            <p className="mt-4 text-center text-sm font-bold leading-6 text-[#f6efe4]">{DOORS_LINE}</p>
 
             {params.canceled === "1" && (
               <p className="mt-6 border border-[#e10600] px-4 py-3 text-sm text-[#f6efe4]" role="status">
