@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import { UnifrakturCook } from "next/font/google";
 import Image from "next/image";
 import SponsorshipForms from "@/components/show/SponsorshipForms";
+import TicketPurchase from "@/components/show/TicketPurchase";
 import VolunteerForm from "@/components/show/VolunteerForm";
-import { SHOW } from "@/lib/show-config";
+import { SHOW, SHOW_SPONSORS } from "@/lib/show-config";
+import { ticketAvailability } from "@/lib/show-store";
+import { ELDON_SALES_TAX_LABEL, ticketTaxMode } from "@/lib/show-tax";
 
 const gothic = UnifrakturCook({
   weight: "700",
@@ -38,12 +41,19 @@ export const metadata: Metadata = {
   },
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function SetApartPage({
   searchParams,
 }: {
   searchParams: Promise<{ canceled?: string }>;
 }) {
-  const params = await searchParams;
+  const [params, availability] = await Promise.all([searchParams, ticketAvailability()]);
+  const taxMode = ticketTaxMode();
+  const taxNote =
+    taxMode === "included"
+      ? `Prices include ${ELDON_SALES_TAX_LABEL}.`
+      : `${ELDON_SALES_TAX_LABEL} is added at checkout.`;
 
   return (
     <div className="bg-[#14060a] text-[#f6efe4]">
@@ -84,8 +94,14 @@ export default async function SetApartPage({
               <p className="text-base font-black uppercase tracking-wide sm:text-lg">{SHOW.dateLabel}</p>
               <p className="mt-1 text-sm font-black uppercase tracking-[0.22em]">{SHOW.timeLabel}</p>
             </div>
-            <p className="mt-3 text-center text-sm font-bold uppercase tracking-[0.28em] text-[#f6efe4]">
-              {SHOW.location}
+            <p className="mt-3 text-center text-sm font-bold uppercase tracking-[0.16em] text-[#f6efe4]">
+              {SHOW.venue}
+            </p>
+            <p className="mt-1 text-center text-xs font-bold uppercase tracking-[0.14em] text-[#f6efe4]/80">
+              {SHOW.address}
+            </p>
+            <p className="mt-4 text-center text-sm leading-6 text-[#f6efe4]/80">
+              Sponsored by {SHOW_SPONSORS.join(", ")}.
             </p>
 
             {params.canceled === "1" && (
@@ -94,7 +110,13 @@ export default async function SetApartPage({
               </p>
             )}
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <a
+                href="#tickets"
+                className="inline-flex items-center justify-center bg-[#e10600] px-6 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-[#ff2a24] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f6efe4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#14060a]"
+              >
+                Get Tickets
+              </a>
               <a
                 href="#sponsorship"
                 className="inline-flex items-center justify-center border-2 border-[#f6efe4] bg-[#f6efe4] px-6 py-3 text-sm font-bold uppercase tracking-wider text-[#14060a] transition hover:bg-transparent hover:text-[#f6efe4] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f6efe4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#14060a]"
@@ -110,6 +132,18 @@ export default async function SetApartPage({
             </div>
           </div>
         </div>
+
+        <section id="tickets" className="mt-16 border-t border-[#f6efe4]/15 pt-12">
+          <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#ff4b4b]">Tickets</p>
+          <h2 className="mt-3 font-display text-5xl tracking-wide text-[#f6efe4] sm:text-6xl">Get tickets</h2>
+          <p className="mt-4 max-w-2xl text-[#f6efe4]/80">
+            {SHOW.name} at {SHOW.venue}. The room holds 250–350. {taxNote} The $50 ticket includes an event
+            t-shirt. One size covers every shirt in that order.
+          </p>
+          <div className="mt-8">
+            <TicketPurchase availability={availability} taxMode={taxMode} />
+          </div>
+        </section>
 
         <section id="sponsorship" className="mt-16 border-t border-[#f6efe4]/15 pt-12">
           <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#ff4b4b]">Sponsorship</p>

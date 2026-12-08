@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "@/lib/auth";
 import { checkinFlags, formatChicagoTime, formatTicketBody, parsePerkIds, parseTicketCode, ticketCodeAlphabet } from "@/lib/show-codes";
-import { TICKET_HOLD_MINUTES, TICKET_MAX_QUANTITY, perkStorage, ticketCapacity } from "@/lib/show-config";
+import { TICKET_HOLD_MINUTES, TICKET_MAX_QUANTITY, perkStorage, ticketCapacity, ticketsOnSale } from "@/lib/show-config";
 import type { LogoDelivery, RedeemResult, ShowKind, ShowOrder, ShowStatus, ShowTicket, SponsorType, TicketAvailability } from "@/lib/show-types";
 
 const SHOW_LOCK_KEY = 20270109;
@@ -11,7 +11,7 @@ const SHOW_LOCK_KEY = 20270109;
 const ORDER_FIELDS = `
   id, kind, sponsor_type, status, stripe_session_id, stripe_payment_intent_id,
   buyer_name, buyer_email, tier_id, tier_name, perks, quantity, unit_amount_cents,
-  amount_cents, shirt_size, phone, business_name, logo_delivery, logo_filename,
+  amount_cents, tax_cents, shirt_size, phone, business_name, logo_delivery, logo_filename,
   availability, role_interest, notes,
   site_origin, buyer_email_sent_at, owner_notified_at, created_at, expires_at, paid_at
 `;
@@ -46,6 +46,7 @@ type OrderRow = {
   quantity: number;
   unit_amount_cents: number;
   amount_cents: number;
+  tax_cents: number;
   shirt_size: string;
   phone: string;
   business_name: string;
@@ -109,6 +110,7 @@ async function applyShowTables(pool: Pool): Promise<void> {
        quantity integer NOT NULL DEFAULT 1,
        unit_amount_cents integer NOT NULL DEFAULT 0,
        amount_cents integer NOT NULL DEFAULT 0,
+       tax_cents integer NOT NULL DEFAULT 0,
        shirt_size text NOT NULL DEFAULT '',
        phone text NOT NULL DEFAULT '',
        business_name text NOT NULL DEFAULT '',
@@ -126,6 +128,7 @@ async function applyShowTables(pool: Pool): Promise<void> {
        notes text NOT NULL DEFAULT ''
      )`,
   );
+  await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS tax_cents integer NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS availability text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS role_interest text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT ''`);
@@ -208,6 +211,7 @@ function mapOrder(row: OrderRow, tickets: ShowTicket[]): ShowOrder {
     quantity: row.quantity,
     unitAmountCents: row.unit_amount_cents,
     amountCents: row.amount_cents,
+    taxCents: row.tax_cents || 0,
     shirtSize: row.shirt_size || "",
     phone: row.phone || "",
     businessName: row.business_name || "",
@@ -257,6 +261,9 @@ async function ticketsForOrders(pool: Pool, orderIds: number[]): Promise<Map<num
 
 export async function ticketAvailability(pool?: Pool): Promise<TicketAvailability> {
   const capacity = ticketCapacity();
+  if (!ticketsOnSale()) {
+    return { state: "soon", capacity, remaining: null, paid: 0, held: 0 };
+  }
   const db = pool ?? getPool();
   if (!db) return { state: "unavailable", capacity, remaining: null, paid: 0, held: 0 };
   if (capacity == null) return { state: "closed", capacity: null, remaining: null, paid: 0, held: 0 };
@@ -292,6 +299,8 @@ export type NewTicketOrder = {
   buyerName: string;
   buyerEmail: string;
   siteOrigin: string;
+  taxCents?: number;
+  chargeCents?: number;
 };
 
 export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Promise<{ id: number; expiresAt: Date }> {
@@ -328,13 +337,15 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
       }
       throw new ShowError("remaining", `Only ${left} ${left === 1 ? "ticket is" : "tickets are"} left.`);
     }
+    const taxCents = input.taxCents ?? 0;
+    const chargeCents = input.chargeCents ?? input.unitAmountCents * input.quantity;
     const inserted = await client.query<{ id: number }>(
       `INSERT INTO show_orders (
          kind, sponsor_type, status, buyer_name, buyer_email, tier_id, tier_name, perks,
-         quantity, unit_amount_cents, amount_cents, shirt_size, site_origin, expires_at
+         quantity, unit_amount_cents, amount_cents, tax_cents, shirt_size, site_origin, expires_at
        ) VALUES (
          'ticket', '', 'pending', $1, $2, $3, $4, $5,
-         $6, $7, $8, $9, $10, $11
+         $6, $7, $8, $9, $10, $11, $12
        ) RETURNING id`,
       [
         input.buyerName,
@@ -344,7 +355,8 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
         perkStorage(input.perks),
         input.quantity,
         input.unitAmountCents,
-        input.unitAmountCents * input.quantity,
+        chargeCents,
+        taxCents,
         input.shirtSize,
         input.siteOrigin,
         expiresAt,

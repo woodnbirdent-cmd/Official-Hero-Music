@@ -40,6 +40,7 @@ export type ShowOrder = {
   quantity: number;
   unitAmountCents: number;
   amountCents: number;
+  taxCents: number;
   shirtSize: string;
   phone: string;
   businessName: string;
@@ -58,7 +59,7 @@ export type ShowOrder = {
 };
 
 export type TicketAvailability = {
-  state: "open" | "sold-out" | "reserved-out" | "closed" | "unavailable";
+  state: "open" | "soon" | "sold-out" | "reserved-out" | "closed" | "unavailable";
   capacity: number | null;
   remaining: number | null;
   paid: number;

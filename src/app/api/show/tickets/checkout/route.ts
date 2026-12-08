@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { describePerks } from "@/lib/show-codes";
-import { SHOW, perkStorage } from "@/lib/show-config";
+import { SHOW, formatDollars, perkStorage, ticketsOnSale } from "@/lib/show-config";
 import { requestIsSameOrigin, siteOriginFromRequest } from "@/lib/show-http";
 import { parseTicketFields } from "@/lib/show-input";
 import { showStripeSecret } from "@/lib/show-stripe";
+import { ELDON_SALES_TAX_LABEL, priceTicketOrder, ticketTaxMode } from "@/lib/show-tax";
 import {
   ShowError,
   attachStripeSession,
@@ -18,6 +19,9 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   if (!requestIsSameOrigin(request.url, request.headers.get("origin"))) {
     return NextResponse.json({ error: "Could not start checkout." }, { status: 403 });
+  }
+  if (!ticketsOnSale()) {
+    return NextResponse.json({ error: "Tickets are not on sale yet." }, { status: 403 });
   }
   let body: unknown;
   try {
@@ -44,6 +48,7 @@ export async function POST(request: Request) {
   }
 
   const { tier, quantity, shirtSize, name, email } = parsed.value;
+  const priced = priceTicketOrder(tier.priceCents, quantity, ticketTaxMode());
   const origin = siteOriginFromRequest(request.url);
   const stripe = new Stripe(secret);
   let orderId: number | null = null;
@@ -55,6 +60,8 @@ export async function POST(request: Request) {
       perks: tier.perks,
       quantity,
       unitAmountCents: tier.priceCents,
+      taxCents: priced.taxCents,
+      chargeCents: priced.totalCents,
       shirtSize,
       buyerName: name,
       buyerEmail: email,
@@ -62,23 +69,46 @@ export async function POST(request: Request) {
     });
     orderId = reserved.id;
     const perks = describePerks(tier.perks, shirtSize).join(", ");
+    const description = [
+      perks || tier.summary,
+      priced.mode === "included" && priced.taxCents > 0
+        ? `Includes ${formatDollars(priced.taxCents)} ${ELDON_SALES_TAX_LABEL}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 400);
+    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+      {
+        quantity,
+        price_data: {
+          currency: "usd",
+          unit_amount: tier.priceCents,
+          product_data: {
+            name: `${SHOW.name} — ${tier.name}`,
+            description,
+          },
+        },
+      },
+    ];
+    if (priced.mode === "added" && priced.taxCents > 0) {
+      lineItems.push({
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: priced.taxCents,
+          product_data: {
+            name: ELDON_SALES_TAX_LABEL,
+            description: "Combined sales tax for the show in Eldon, MO.",
+          },
+        },
+      });
+    }
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       customer_email: email,
       expires_at: Math.floor(reserved.expiresAt.getTime() / 1000),
-      line_items: [
-        {
-          quantity,
-          price_data: {
-            currency: "usd",
-            unit_amount: tier.priceCents,
-            product_data: {
-              name: `${SHOW.name} — ${tier.name}`,
-              description: (perks || tier.summary).slice(0, 400),
-            },
-          },
-        },
-      ],
+      line_items: lineItems,
       metadata: {
         kind: "ticket",
         orderId: String(orderId),
@@ -87,6 +117,8 @@ export async function POST(request: Request) {
         shirtSize,
         perks: perkStorage(tier.perks),
         buyerName: name,
+        taxMode: priced.mode,
+        taxCents: String(priced.taxCents),
       },
       success_url: `${origin}/tickets/success?kind=ticket&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/set-apart?canceled=1`,

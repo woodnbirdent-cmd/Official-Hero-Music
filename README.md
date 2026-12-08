@@ -37,7 +37,9 @@ See `.env.example`:
 | `ADMIN_EMAILS` | Comma-separated emails allowed to open `/admin`. Set to `woodnbirdent@gmail.com,hero@officialheromusic.com`. Everyone else is denied. |
 | `RESEND_API_KEY` | Sends admin magic-link sign-in email, ticket emails, and sponsorship receipts. |
 | `ADMIN_EMAIL_FROM` | From address for those emails. The domain must be verified in Resend. |
-| `TICKET_CAPACITY` | Whole number of SET APART tickets. Checkout stays closed until this is set. |
+| `TICKETS_ON_SALE` | Set to `1` to open SET APART checkout. Unset keeps sales off, including in production. |
+| `TICKET_TAX_MODE` | `added` (default) adds Eldon, MO sales tax (9.625%) as its own Checkout line. `included` treats the listed price as the amount charged. |
+| `TICKET_CAPACITY` | Sellable SET APART tickets. Blank uses 350. The room holds 250–350, and a higher number is clamped to 350. |
 | `TICKET_CHECKIN_PASSWORD` | Password for the door page at `/checkin`. |
 | `OWNER_NOTIFY_EMAIL` | Sponsorship and volunteer notices. Defaults to `woodnbirdent@gmail.com` (Lee / Woodnbird). |
 | `BOOKING_NOTIFY_EMAILS` | Book #Hero notices. Defaults to `woodnbirdent@gmail.com,hero@officialheromusic.com`. Reply-to is the requester. |
@@ -50,7 +52,7 @@ Unreleased tracks (Listen, Still There) are listed on `/members/early-access`. S
 
 The Stripe webhook at `POST /api/stripe/webhook` needs `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`.
 
-SET APART sponsorships, volunteers, tickets, and check-in use the same Neon Postgres database. Tables `show_orders` and `show_tickets` are created on first use (`CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`). There is no separate ticketing vendor. The public page is `/set-apart` (linked in the nav and on Tour; `/tickets` redirects there). It collects sponsorships and volunteer sign-ups and does not list ticket prices or a checkout. Ticket tiers (name, price, perks, and whether a shirt size is collected) stay in `src/lib/show-config.ts` only. Checkout for tickets stays closed until `TICKET_CAPACITY` is set. A paid Checkout is recorded only from the Stripe webhook, which emails one QR code per ticket through Resend. Volunteer sign-ups are free, stored in `show_orders`, and emailed to the volunteer and to Lee. `/checkin` redeems each code once and flags early access, meet & greet, and shirt size from the perks stored on that ticket. Business sponsorship packages are Presenting ($1,500, 1 slot), Gold ($750, 2–3 slots), and Silver ($350, 4–6 slots). Community Sponsor is $10, $25, $50, $100, or a custom amount, with no extra deliverables. Copy says sponsorship, never donation. Preview deploys need test Stripe keys (`sk_test_...`); show checkout refuses a live key when `VERCEL_ENV` is not `production`. The public flyer is `public/show/set-apart-poster.jpg` (story crop: `set-apart-story.jpg`).
+SET APART sponsorships, volunteers, tickets, and check-in use the same Neon Postgres database. Tables `show_orders` and `show_tickets` are created on first use (`CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`). There is no separate ticketing vendor. The public page is `/set-apart` (linked in the nav and on Tour; `/tickets` redirects there). It lists ticket tiers near the top, then sponsorships and volunteer sign-ups. Ticket tiers (name, price, perks, and whether a shirt size is collected) stay in `src/lib/show-config.ts` only. Checkout stays off until `TICKETS_ON_SALE` is `1`. While it is off, the page still shows the tiers, prices, and a Tickets on sale soon state. The sellable cap defaults to 350. A paid Checkout is recorded from the Stripe webhook and again when the buyer lands on the success page, which emails one QR code per ticket through Resend. The confirmation includes the shirt size and the sales-tax amount. Volunteer sign-ups are free, stored in `show_orders`, and emailed to the volunteer and to Lee. `/checkin` redeems each code once and flags meet & greet and shirt size from the perks stored on that ticket. Older tickets can still show an early-access flag. Business sponsorship packages are Presenting ($1,500, 1 slot), Gold ($750, 2–3 slots), and Silver ($350, 4–6 slots). Community Sponsor is $10, $25, $50, $100, or a custom amount, with no extra deliverables. Copy says sponsorship, never donation. Preview deploys need test Stripe keys (`sk_test_...`); show checkout refuses a live key when `VERCEL_ENV` is not `production`. The public flyer is `public/show/set-apart-poster.jpg` (story crop: `set-apart-story.jpg`).
 
 Forms (Join, Booking, Prayer, Merch list) use server actions and show lasting success UI. Join and the merch list save the address in `mailing_list` (lowercased, one row per email, source `join` or `waitlist`). That table is the Mailing list group on `/admin/email`. Account sign-up at `/sign-up` is separate and stays in the member groups. Booking requests are saved in `booking_requests` (created on first use), listed at `/admin/bookings`, and emailed from `ADMIN_EMAIL_FROM` with reply-to set to the requester. Prayer requests are logged server-side only.
 
@@ -59,7 +61,7 @@ Forms (Join, Booking, Prayer, Merch list) use server actions and show lasting su
 | Route | Page |
 |-------|------|
 | `/` | Home |
-| `/set-apart` | SET APART sponsorships and volunteers (`/tickets` redirects here) |
+| `/set-apart` | SET APART tickets, sponsorships, and volunteers (`/tickets` redirects here) |
 | `/music` | Spotify + Apple embeds |
 | `/videos` | YouTube embeds |
 | `/merch` | Shop, plus an email list for new gear |

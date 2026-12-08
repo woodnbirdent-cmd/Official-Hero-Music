@@ -32,8 +32,8 @@ export default function TourPage() {
           <p className="mt-2 text-sm text-hero-muted">
             {SHOW.presenters} present {SHOW.headliner}, with {SHOW.withLine}.
           </p>
-          <Link href="/set-apart" className="btn-primary mt-5">
-            Sponsorships and volunteers
+          <Link href="/set-apart#tickets" className="btn-primary mt-5">
+            Get tickets
           </Link>
         </section>
 

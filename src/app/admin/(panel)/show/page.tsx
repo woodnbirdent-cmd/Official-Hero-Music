@@ -68,7 +68,10 @@ export default async function AdminShowPage() {
                     <td className="px-3 py-3">{order.tierName}</td>
                     <td className="px-3 py-3">{order.quantity}</td>
                     <td className="px-3 py-3">{order.shirtSize}</td>
-                    <td className="px-3 py-3">{formatDollars(order.amountCents)}</td>
+                    <td className="px-3 py-3">
+                      <div>{formatDollars(order.amountCents)}</div>
+                      {order.taxCents > 0 && <div className="text-hero-muted">tax {formatDollars(order.taxCents)}</div>}
+                    </td>
                     <td className="px-3 py-3">{order.status}</td>
                     <td className="px-3 py-3">{order.tickets.length ? `${used}/${order.tickets.length}` : ""}</td>
                   </tr>

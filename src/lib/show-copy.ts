@@ -1,5 +1,6 @@
 import { describePerks, parsePerkIds, ticketCheckinUrl } from "./show-codes";
-import { SHOW, businessSponsorTier, formatDollars } from "./show-config";
+import { SHOW, SHOW_SPONSORS, businessSponsorTier, formatDollars } from "./show-config";
+import { ELDON_SALES_TAX_LABEL } from "./show-tax";
 import type { ShowOrder, ShowTicket } from "./show-types";
 
 export type EmailBody = {
@@ -25,7 +26,26 @@ function eventLines(): string[] {
     SHOW.dateLabel,
     SHOW.timeLabel,
     SHOW.location,
+    `Sponsored by ${SHOW_SPONSORS.join(", ")}`,
   ];
+}
+
+function ticketMoneyLines(order: ShowOrder): string[] {
+  const quantity = order.quantity;
+  const subtotal = order.unitAmountCents * quantity;
+  const taxCents = order.taxCents || 0;
+  const lines = [`Quantity: ${quantity}`];
+  if (order.shirtSize) lines.push(`Shirt size: ${order.shirtSize}`);
+  if (taxCents > 0 && order.amountCents === subtotal) {
+    lines.push(`Total: ${formatDollars(order.amountCents)} (includes ${formatDollars(taxCents)} ${ELDON_SALES_TAX_LABEL})`);
+  } else if (taxCents > 0) {
+    lines.push(`Subtotal: ${formatDollars(subtotal)}`);
+    lines.push(`${ELDON_SALES_TAX_LABEL}: ${formatDollars(taxCents)}`);
+    lines.push(`Total: ${formatDollars(order.amountCents)}`);
+  } else {
+    lines.push(`Total: ${formatDollars(order.amountCents)}`);
+  }
+  return lines;
 }
 
 function paragraph(lines: string[]): string {
@@ -45,6 +65,7 @@ export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody 
     `Tickets for ${order.buyerName}`,
     order.tierName,
     ...perks,
+    ...ticketMoneyLines(order),
     "",
     ...blocks.flatMap((block, index) => [
       `Ticket ${index + 1} of ${blocks.length}`,
@@ -57,7 +78,7 @@ export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody 
   const html = [
     `<div style="background:#ffffff;color:#111;padding:24px;">`,
     paragraph(eventLines()),
-    paragraph([`Tickets for ${order.buyerName}`, order.tierName, ...perks]),
+    paragraph([`Tickets for ${order.buyerName}`, order.tierName, ...perks, ...ticketMoneyLines(order)]),
     ...blocks.map(
       (block, index) => `<div style="margin:20px 0;padding:16px;border:2px solid #111;">
         <p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:18px;font-weight:700;">Ticket ${index + 1} of ${blocks.length}</p>

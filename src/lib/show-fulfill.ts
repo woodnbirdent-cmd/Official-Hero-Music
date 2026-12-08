@@ -1,6 +1,7 @@
 import "server-only";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { sendOrderBuyerEmail, sendOrderOwnerEmail } from "@/lib/show-email";
+import { showStripeSecret } from "@/lib/show-stripe";
 import {
   ShowError,
   getShowOrder,
@@ -78,4 +79,51 @@ export async function deliverSponsorshipNotice(orderId: number): Promise<void> {
 
 export async function deliverVolunteerNotice(orderId: number): Promise<void> {
   await deliverSponsorshipNotice(orderId);
+}
+
+export type CheckoutConfirmation =
+  | {
+      status: "confirmed";
+      kind: "ticket" | "sponsorship";
+      orderId: number;
+      email: string;
+      tierName: string;
+      shirtSize: string;
+      quantity: number;
+      taxCents: number;
+      amountCents: number;
+    }
+  | { status: "pending" | "missing" };
+
+/** Confirms a paid Checkout from the success page. The webhook uses the same fulfillment. */
+export async function confirmCheckoutSession(sessionId: string): Promise<CheckoutConfirmation> {
+  if (!/^cs_[A-Za-z0-9]+$/.test(sessionId)) return { status: "missing" };
+  const secret = showStripeSecret();
+  if (!secret) return { status: "pending" };
+  try {
+    const stripe = new Stripe(secret);
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.payment_status !== "paid") return { status: "pending" };
+    await fulfillPaidCheckout(session);
+    const orderId = orderIdFromMetadata(session.metadata);
+    if (!orderId) return { status: "pending" };
+    const order = await getShowOrder(orderId);
+    if (!order || order.status !== "paid") return { status: "pending" };
+    if (order.kind !== "ticket" && order.kind !== "sponsorship") return { status: "pending" };
+    return {
+      status: "confirmed",
+      kind: order.kind,
+      orderId: order.id,
+      email: order.buyerEmail,
+      tierName: order.tierName,
+      shirtSize: order.shirtSize,
+      quantity: order.quantity,
+      taxCents: order.taxCents,
+      amountCents: order.amountCents,
+    };
+  } catch (error) {
+    console.error("Checkout confirmation failed");
+    void error;
+    return { status: "pending" };
+  }
 }
