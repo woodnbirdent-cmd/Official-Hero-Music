@@ -82,7 +82,9 @@ export async function POST(request: Request) {
       const sizes = group.seats.map((seat) => seat.shirtSize).filter(Boolean);
       const description = [
         ticketEntryCopy(group.tier.perks).stripe,
-        describePerks(group.tier.perks).join(", "),
+        describePerks(group.tier.perks)
+          .filter((line) => !(sizes.length > 0 && line === "Shirt"))
+          .join(", "),
         sizes.length ? `Shirt sizes: ${sizes.join(", ")}` : "",
         priced.mode === "included" && priced.taxCents > 0
           ? `Includes ${formatDollars(priced.taxCents)} ${ELDON_SALES_TAX_LABEL}.`
