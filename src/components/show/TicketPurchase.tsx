@@ -18,35 +18,56 @@ function availabilityMessage(state: TicketAvailability["state"]): string | null 
 const fieldClass =
   "w-full border border-[#f6efe4]/40 bg-[#14060a] px-3 py-3 text-base text-[#f6efe4] focus:border-[#f6efe4] focus:outline-none";
 
-export default function TicketPurchase({ availability }: { availability: TicketAvailability }) {
+export default function TicketPurchase({
+  availability,
+  taxNote = "Sales tax is added at checkout.",
+}: {
+  availability: TicketAvailability;
+  taxNote?: string;
+}) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [sizes, setSizes] = useState<Record<string, string>>({});
-  const [pendingId, setPendingId] = useState("");
+  const [shirtSizes, setShirtSizes] = useState<Record<string, string[]>>({});
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const open = availability.state === "open";
   const message = availabilityMessage(availability.state);
-  const maxQuantity = open ? Math.max(1, Math.min(TICKET_MAX_QUANTITY, availability.remaining ?? 1)) : 1;
+  const seatCap = open ? Math.max(0, Math.min(TICKET_MAX_QUANTITY, availability.remaining ?? TICKET_MAX_QUANTITY)) : 0;
+  const totalQty = TICKET_TIERS.reduce((sum, tier) => sum + (quantities[tier.id] ?? 0), 0);
+  const subtotal = TICKET_TIERS.reduce((sum, tier) => sum + (quantities[tier.id] ?? 0) * tier.priceCents, 0);
 
-  async function checkout(tierId: string) {
+  function setQuantity(tierId: string, next: number) {
+    const capped = Math.max(0, Math.min(TICKET_MAX_QUANTITY, next));
+    setQuantities((current) => ({ ...current, [tierId]: capped }));
+    setShirtSizes((current) => {
+      const sizes = current[tierId] ?? [];
+      return { ...current, [tierId]: Array.from({ length: capped }, (_, index) => sizes[index] ?? "") };
+    });
+  }
+
+  async function checkout() {
     setError("");
-    const tier = TICKET_TIERS.find((item) => item.id === tierId);
-    if (tier?.collectShirtSize && !sizes[tierId]) {
-      setError("Choose a shirt size.");
+    const missing = TICKET_TIERS.find(
+      (tier) => tier.collectShirtSize && (shirtSizes[tier.id] ?? []).slice(0, quantities[tier.id] ?? 0).some((size) => !size),
+    );
+    if (missing) {
+      setError("Choose a shirt size for each shirt.");
       return;
     }
-    setPendingId(tierId);
+    setPending(true);
     try {
       const response = await fetch("/api/show/tickets/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tierId,
-          quantity: quantities[tierId] ?? 1,
-          shirtSize: sizes[tierId] ?? "",
           name,
           email,
+          items: TICKET_TIERS.map((tier) => ({
+            tierId: tier.id,
+            quantity: quantities[tier.id] ?? 0,
+            shirtSizes: (shirtSizes[tier.id] ?? []).slice(0, quantities[tier.id] ?? 0),
+          })),
         }),
       });
       const data: unknown = await response.json();
@@ -63,12 +84,19 @@ export default function TicketPurchase({ availability }: { availability: TicketA
     } catch {
       setError("Could not start checkout.");
     } finally {
-      setPendingId("");
+      setPending(false);
     }
   }
 
   return (
-    <div className="space-y-6" data-sales-state={availability.state}>
+    <form
+      className="space-y-6"
+      data-sales-state={availability.state}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (open) void checkout();
+      }}
+    >
       {message && (
         <p className="border border-[#e10600] bg-[#e10600] px-4 py-3 text-sm font-black uppercase tracking-wider text-white" role="status">
           {message}
@@ -78,7 +106,7 @@ export default function TicketPurchase({ availability }: { availability: TicketA
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-2 block text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">Name</span>
-            <input className={fieldClass} value={name} autoComplete="name" onChange={(event) => setName(event.target.value)} />
+            <input className={fieldClass} value={name} required autoComplete="name" onChange={(event) => setName(event.target.value)} />
           </label>
           <label className="block text-sm">
             <span className="mb-2 block text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">Email</span>
@@ -86,6 +114,7 @@ export default function TicketPurchase({ availability }: { availability: TicketA
               className={fieldClass}
               type="email"
               value={email}
+              required
               autoComplete="email"
               onChange={(event) => setEmail(event.target.value)}
             />
@@ -99,44 +128,60 @@ export default function TicketPurchase({ availability }: { availability: TicketA
       )}
       <div className="grid gap-4">
         {TICKET_TIERS.map((tier) => {
-          const quantity = quantities[tier.id] ?? 1;
+          const quantity = quantities[tier.id] ?? 0;
+          const sizes = shirtSizes[tier.id] ?? [];
+          const plusDisabled = !open || totalQty >= seatCap || quantity >= TICKET_MAX_QUANTITY;
           return (
             <article key={tier.id} data-tier={tier.id} className="border border-[#f6efe4]/25 bg-black/25 p-5">
               <p className="text-3xl font-black text-white">{formatDollars(tier.priceCents)}</p>
               <h3 className="mt-1 text-lg font-bold uppercase tracking-wide text-[#f6efe4]">{tier.name}</h3>
               <p className="mt-3 text-sm leading-6 text-[#f6efe4]">{tier.includes}</p>
-              {tier.collectShirtSize && !open && (
-                <p className="mt-3 text-sm text-[#f6efe4]/80">Shirt sizes: {SHIRT_SIZES.join(", ")}.</p>
-              )}
               {open && (
-                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-                  <label className="block text-sm sm:w-28">
-                    <span className="mb-2 block text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">Quantity</span>
-                    <select
-                      className={fieldClass}
-                      value={quantity}
-                      aria-label={`${tier.name} quantity`}
-                      onChange={(event) =>
-                        setQuantities((current) => ({ ...current, [tier.id]: Number(event.target.value) }))
-                      }
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">Quantity</span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      className="h-11 w-11 border border-[#f6efe4] text-2xl leading-none text-[#f6efe4] disabled:opacity-40"
+                      aria-label={`Fewer ${tier.name}`}
+                      disabled={quantity <= 0}
+                      onClick={() => setQuantity(tier.id, quantity - 1)}
                     >
-                      {Array.from({ length: maxQuantity }, (_, index) => index + 1).map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {tier.collectShirtSize && (
-                    <label className="block text-sm sm:min-w-36">
+                      −
+                    </button>
+                    <span className="min-w-8 text-center text-2xl font-black" aria-live="polite">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      className="h-11 w-11 border border-[#f6efe4] text-2xl leading-none text-[#f6efe4] disabled:opacity-40"
+                      aria-label={`More ${tier.name}`}
+                      disabled={plusDisabled}
+                      onClick={() => setQuantity(tier.id, quantity + 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
+              {open && tier.collectShirtSize && quantity > 0 && (
+                <div className="mt-4 grid gap-3">
+                  {Array.from({ length: quantity }, (_, index) => (
+                    <label key={index} className="block text-sm">
                       <span className="mb-2 block text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">
-                        Shirt size
+                        Shirt {index + 1} size
                       </span>
                       <select
                         className={fieldClass}
-                        value={sizes[tier.id] ?? ""}
-                        aria-label={`${tier.name} shirt size`}
-                        onChange={(event) => setSizes((current) => ({ ...current, [tier.id]: event.target.value }))}
+                        value={sizes[index] ?? ""}
+                        aria-label={`${tier.name} shirt ${index + 1} size`}
+                        onChange={(event) =>
+                          setShirtSizes((current) => {
+                            const next = [...(current[tier.id] ?? [])];
+                            next[index] = event.target.value;
+                            return { ...current, [tier.id]: next };
+                          })
+                        }
                       >
                         <option value="">Choose</option>
                         {SHIRT_SIZES.map((size) => (
@@ -146,21 +191,27 @@ export default function TicketPurchase({ availability }: { availability: TicketA
                         ))}
                       </select>
                     </label>
-                  )}
-                  <button
-                    type="button"
-                    className="inline-flex w-full items-center justify-center bg-[#e10600] px-6 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-[#ff2a24] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f6efe4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#14060a] disabled:opacity-60 sm:w-auto"
-                    disabled={pendingId !== ""}
-                    onClick={() => void checkout(tier.id)}
-                  >
-                    {pendingId === tier.id ? "Starting checkout…" : "Get tickets"}
-                  </button>
+                  ))}
                 </div>
               )}
             </article>
           );
         })}
       </div>
-    </div>
+      {open && (
+        <div className="border border-[#f6efe4]/25 p-5">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#f6efe4]/70">Subtotal</p>
+          <p className="mt-1 text-3xl font-black text-white">{formatDollars(subtotal)}</p>
+          <p className="mt-2 text-sm text-[#f6efe4]/85">{taxNote}</p>
+          <button
+            type="submit"
+            className="mt-4 inline-flex w-full items-center justify-center bg-[#e10600] px-6 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-[#ff2a24] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f6efe4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#14060a] disabled:opacity-60"
+            disabled={pending || totalQty < 1}
+          >
+            {pending ? "Starting checkout…" : "Checkout"}
+          </button>
+        </div>
+      )}
+    </form>
   );
 }

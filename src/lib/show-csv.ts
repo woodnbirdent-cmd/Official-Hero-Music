@@ -41,8 +41,64 @@ function logoCell(order: ShowOrder): string {
   return "";
 }
 
+function orderRows(order: ShowOrder): Array<Array<string | number>> {
+  const shared = (ticketCode: string, checked: string, tier: string, perks: string, size: string, quantity: number, amount: string, tax: string) => [
+    order.id,
+    order.buyerName,
+    order.buyerEmail,
+    tier,
+    quantity,
+    perks,
+    size,
+    order.stripePaymentIntentId,
+    ticketCode,
+    checked,
+    kindLabel(order),
+    amount,
+    tax,
+    order.status,
+    order.phone,
+    order.businessName,
+    logoCell(order),
+    order.availability,
+    order.roleInterest,
+    order.notes,
+    order.createdAt.toISOString(),
+  ];
+  if (order.kind !== "ticket" || order.tickets.length === 0) {
+    return [
+      shared(
+        order.tickets.map((ticket) => ticket.code).join("; "),
+        checkedInStatus(order),
+        order.tierName,
+        perksCell(order),
+        order.shirtSize,
+        order.quantity,
+        `$${(order.amountCents / 100).toFixed(2)}`,
+        `$${((order.taxCents || 0) / 100).toFixed(2)}`,
+      ),
+    ];
+  }
+  return order.tickets.map((ticket, index) => {
+    const checked = ticket.redeemedAt
+      ? `${ticket.code} checked in ${formatChicagoTime(ticket.redeemedAt)}`
+      : `${ticket.code} not checked in`;
+    return shared(
+      ticket.code,
+      checked,
+      ticket.tierName,
+      describePerks(parsePerkIds(ticket.perks), ticket.shirtSize).join("; "),
+      ticket.shirtSize,
+      1,
+      index === 0 ? `$${(order.amountCents / 100).toFixed(2)}` : "",
+      index === 0 ? `$${((order.taxCents || 0) / 100).toFixed(2)}` : "",
+    );
+  });
+}
+
 export function showOrdersToCsv(orders: ShowOrder[]): string {
   const headers = [
+    "Order",
     "Name",
     "Email",
     "Tier",
@@ -64,28 +120,7 @@ export function showOrdersToCsv(orders: ShowOrder[]): string {
     "Notes",
     "Created",
   ];
-  const rows = orders.map((order) => [
-    order.buyerName,
-    order.buyerEmail,
-    order.tierName,
-    order.quantity,
-    perksCell(order),
-    order.shirtSize,
-    order.stripePaymentIntentId,
-    order.tickets.map((ticket) => ticket.code).join("; "),
-    checkedInStatus(order),
-    kindLabel(order),
-    `$${(order.amountCents / 100).toFixed(2)}`,
-    `$${((order.taxCents || 0) / 100).toFixed(2)}`,
-    order.status,
-    order.phone,
-    order.businessName,
-    logoCell(order),
-    order.availability,
-    order.roleInterest,
-    order.notes,
-    order.createdAt.toISOString(),
-  ]);
+  const rows = orders.flatMap(orderRows);
   const lines = [headers, ...rows].map((row) => row.map(csvCell).join(","));
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 }

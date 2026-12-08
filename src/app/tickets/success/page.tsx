@@ -39,42 +39,49 @@ export default async function TicketSuccessPage({
         </h1>
         <p className="mt-4 text-[#f6efe4]/85">{message}</p>
         {confirmed?.status === "confirmed" && confirmed.kind === "ticket" && (
-          <dl className="mt-6 space-y-2 border border-[#f6efe4]/25 p-4 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt>Order</dt>
-              <dd>#{confirmed.orderId}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Ticket</dt>
-              <dd className="text-right">{confirmed.tierName}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Quantity</dt>
-              <dd>{confirmed.quantity}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Entry</dt>
-              <dd className="text-right">{confirmed.entry}</dd>
-            </div>
-            {confirmed.shirtSize && (
+          <div className="mt-6 space-y-4 border border-[#f6efe4]/25 p-4 text-sm">
+            <dl className="space-y-2">
               <div className="flex justify-between gap-4">
-                <dt>Shirt size</dt>
-                <dd>{confirmed.shirtSize}</dd>
+                <dt>Order</dt>
+                <dd>#{confirmed.orderId}</dd>
               </div>
+              <div className="flex justify-between gap-4">
+                <dt>Tickets</dt>
+                <dd>{confirmed.quantity}</dd>
+              </div>
+              {confirmed.seats.length === 0 && confirmed.shirtSize ? (
+                <div className="flex justify-between gap-4">
+                  <dt>Shirt size</dt>
+                  <dd>{confirmed.shirtSize}</dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-4">
+                <dt>Sales tax</dt>
+                <dd>{formatDollars(confirmed.taxCents)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt>Total</dt>
+                <dd>{formatDollars(confirmed.amountCents)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt>Email</dt>
+                <dd className="text-right">{confirmed.email}</dd>
+              </div>
+            </dl>
+            {confirmed.seats.length > 0 && (
+              <ul className="space-y-3 border-t border-[#f6efe4]/20 pt-3">
+                {confirmed.seats.map((seat, index) => (
+                  <li key={`${seat.tierName}-${seat.shirtSize}-${index}`}>
+                    <p className="font-bold text-white">
+                      Ticket {index + 1}: {seat.tierName}
+                    </p>
+                    <p>{seat.entry}</p>
+                    {seat.shirtSize ? <p>Shirt size: {seat.shirtSize}</p> : null}
+                  </li>
+                ))}
+              </ul>
             )}
-            <div className="flex justify-between gap-4">
-              <dt>Sales tax</dt>
-              <dd>{formatDollars(confirmed.taxCents)}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Total</dt>
-              <dd>{formatDollars(confirmed.amountCents)}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Email</dt>
-              <dd className="text-right">{confirmed.email}</dd>
-            </div>
-          </dl>
+          </div>
         )}
         <Link
           href="/set-apart"

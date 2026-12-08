@@ -11,7 +11,7 @@ const SHOW_LOCK_KEY = 20270109;
 const ORDER_FIELDS = `
   id, kind, sponsor_type, status, stripe_session_id, stripe_payment_intent_id,
   buyer_name, buyer_email, tier_id, tier_name, perks, quantity, unit_amount_cents,
-  amount_cents, tax_cents, shirt_size, phone, business_name, logo_delivery, logo_filename,
+  amount_cents, tax_cents, shirt_size, ticket_seats, phone, business_name, logo_delivery, logo_filename,
   availability, role_interest, notes,
   site_origin, buyer_email_sent_at, owner_notified_at, created_at, expires_at, paid_at
 `;
@@ -48,6 +48,7 @@ type OrderRow = {
   amount_cents: number;
   tax_cents: number;
   shirt_size: string;
+  ticket_seats: string;
   phone: string;
   business_name: string;
   logo_delivery: string;
@@ -112,6 +113,7 @@ async function applyShowTables(pool: Pool): Promise<void> {
        amount_cents integer NOT NULL DEFAULT 0,
        tax_cents integer NOT NULL DEFAULT 0,
        shirt_size text NOT NULL DEFAULT '',
+       ticket_seats text NOT NULL DEFAULT '',
        phone text NOT NULL DEFAULT '',
        business_name text NOT NULL DEFAULT '',
        logo_delivery text NOT NULL DEFAULT '',
@@ -129,6 +131,7 @@ async function applyShowTables(pool: Pool): Promise<void> {
      )`,
   );
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS tax_cents integer NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS ticket_seats text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS availability text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS role_interest text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT ''`);
@@ -289,6 +292,13 @@ export async function ticketAvailability(pool?: Pool): Promise<TicketAvailabilit
   }
 }
 
+export type SeatPlan = {
+  tierId: string;
+  tierName: string;
+  perks: string;
+  shirtSize: string;
+};
+
 export type NewTicketOrder = {
   tierId: string;
   tierName: string;
@@ -301,7 +311,48 @@ export type NewTicketOrder = {
   siteOrigin: string;
   taxCents?: number;
   chargeCents?: number;
+  seats?: SeatPlan[];
 };
+
+export function seatPlansFor(row: {
+  ticket_seats?: string;
+  quantity: number;
+  tier_id: string;
+  tier_name: string;
+  perks: string;
+  shirt_size: string;
+}): SeatPlan[] {
+  const fallback = (): SeatPlan[] =>
+    Array.from({ length: row.quantity }, () => ({
+      tierId: row.tier_id,
+      tierName: row.tier_name,
+      perks: row.perks || "",
+      shirtSize: row.shirt_size || "",
+    }));
+  const raw = row.ticket_seats?.trim() || "";
+  if (!raw) return fallback();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length !== row.quantity) return fallback();
+    const seats: SeatPlan[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") return fallback();
+      const record = item as Record<string, unknown>;
+      if (typeof record.tierId !== "string" || typeof record.tierName !== "string" || typeof record.perks !== "string") {
+        return fallback();
+      }
+      seats.push({
+        tierId: record.tierId,
+        tierName: record.tierName,
+        perks: record.perks,
+        shirtSize: typeof record.shirtSize === "string" ? record.shirtSize : "",
+      });
+    }
+    return seats;
+  } catch {
+    return fallback();
+  }
+}
 
 export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Promise<{ id: number; expiresAt: Date }> {
   const db = resolvePool(pool);
@@ -339,13 +390,14 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
     }
     const taxCents = input.taxCents ?? 0;
     const chargeCents = input.chargeCents ?? input.unitAmountCents * input.quantity;
+    const seats = input.seats && input.seats.length === input.quantity ? input.seats : [];
     const inserted = await client.query<{ id: number }>(
       `INSERT INTO show_orders (
          kind, sponsor_type, status, buyer_name, buyer_email, tier_id, tier_name, perks,
-         quantity, unit_amount_cents, amount_cents, tax_cents, shirt_size, site_origin, expires_at
+         quantity, unit_amount_cents, amount_cents, tax_cents, shirt_size, ticket_seats, site_origin, expires_at
        ) VALUES (
          'ticket', '', 'pending', $1, $2, $3, $4, $5,
-         $6, $7, $8, $9, $10, $11, $12
+         $6, $7, $8, $9, $10, $11, $12, $13
        ) RETURNING id`,
       [
         input.buyerName,
@@ -358,6 +410,7 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
         chargeCents,
         taxCents,
         input.shirtSize,
+        seats.length ? JSON.stringify(seats) : "",
         input.siteOrigin,
         expiresAt,
       ],
@@ -574,20 +627,27 @@ export async function markPaidFromCheckout(input: PaidCheckout, pool?: Pool): Pr
     );
     const issued = existing.rows.map(mapTicket);
     if (paid.kind === "ticket") {
+      const plans = seatPlansFor(paid);
+      let planIndex = issued.length;
       let attempts = 0;
-      while (issued.length < paid.quantity && attempts < paid.quantity + 5) {
+      while (planIndex < plans.length && attempts < plans.length + 5) {
         attempts += 1;
+        const plan = plans[planIndex];
+        if (!plan) break;
         const code = newTicketCode();
         const inserted = await client.query<TicketRow>(
           `INSERT INTO show_tickets (order_id, code, tier_id, tier_name, perks, shirt_size)
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (code) DO NOTHING
            RETURNING order_id, code, tier_id, tier_name, perks, shirt_size, redeemed_at`,
-          [paid.id, code, paid.tier_id, paid.tier_name, paid.perks, paid.shirt_size],
+          [paid.id, code, plan.tierId, plan.tierName, plan.perks, plan.shirtSize],
         );
-        if (inserted.rows[0]) issued.push(mapTicket(inserted.rows[0]));
+        if (inserted.rows[0]) {
+          issued.push(mapTicket(inserted.rows[0]));
+          planIndex += 1;
+        }
       }
-      if (issued.length < paid.quantity) throw new ShowError("conflict", "Could not issue tickets.");
+      if (issued.length < plans.length) throw new ShowError("conflict", "Could not issue tickets.");
     }
     return mapOrder(paid, issued);
   });

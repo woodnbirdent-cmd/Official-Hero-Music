@@ -38,6 +38,18 @@ export function includedSalesTaxCents(totalCents: number): number {
   return Math.round((totalCents * RATE_NUMERATOR) / INCLUSIVE_DENOMINATOR);
 }
 
+export function priceSubtotal(subtotalCents: number, mode: TicketTaxMode): PricedTickets {
+  if (!Number.isInteger(subtotalCents) || subtotalCents < 0) {
+    return { mode, subtotalCents: 0, taxCents: 0, totalCents: 0 };
+  }
+  if (mode === "included") {
+    const taxCents = includedSalesTaxCents(subtotalCents);
+    return { mode, subtotalCents, taxCents, totalCents: subtotalCents };
+  }
+  const taxCents = addedSalesTaxCents(subtotalCents);
+  return { mode, subtotalCents, taxCents, totalCents: subtotalCents + taxCents };
+}
+
 export function priceTicketOrder(unitAmountCents: number, quantity: number, mode: TicketTaxMode): PricedTickets {
   const subtotalCents = unitAmountCents * quantity;
   if (mode === "included") {

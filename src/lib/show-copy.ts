@@ -1,5 +1,5 @@
 import { describePerks, parsePerkIds, ticketCheckinUrl } from "./show-codes";
-import { DOORS_LINE, SHOW, businessSponsorTier, formatDollars, sponsorCredit, ticketEntryCopy } from "./show-config";
+import { DOORS_LINE, SHOW, businessSponsorTier, formatDollars, sponsorCredit, ticketEntryCopy, ticketTier } from "./show-config";
 import { ELDON_SALES_TAX_LABEL } from "./show-tax";
 import type { ShowOrder, ShowTicket } from "./show-types";
 
@@ -30,12 +30,19 @@ function eventLines(): string[] {
   ];
 }
 
+function listedSubtotalCents(order: ShowOrder): number {
+  const fromTickets = order.tickets.reduce((sum, ticket) => sum + (ticketTier(ticket.tierId)?.priceCents ?? 0), 0);
+  const everyTierKnown = order.tickets.length > 0 && order.tickets.every((ticket) => ticketTier(ticket.tierId));
+  if (everyTierKnown) return fromTickets;
+  if (order.unitAmountCents > 0) return order.unitAmountCents * order.quantity;
+  return Math.max(0, order.amountCents - (order.taxCents || 0));
+}
+
 function ticketMoneyLines(order: ShowOrder): string[] {
-  const quantity = order.quantity;
-  const subtotal = order.unitAmountCents * quantity;
+  const subtotal = listedSubtotalCents(order);
   const taxCents = order.taxCents || 0;
-  const lines = [`Quantity: ${quantity}`];
-  if (order.shirtSize) lines.push(`Shirt size: ${order.shirtSize}`);
+  const lines = [`Quantity: ${order.quantity}`];
+  if (order.shirtSize && order.tickets.every((ticket) => !ticket.shirtSize)) lines.push(`Shirt size: ${order.shirtSize}`);
   if (taxCents > 0 && order.amountCents === subtotal) {
     lines.push(`Total: ${formatDollars(order.amountCents)} (includes ${formatDollars(taxCents)} ${ELDON_SALES_TAX_LABEL})`);
   } else if (taxCents > 0) {
@@ -52,27 +59,42 @@ function paragraph(lines: string[]): string {
   return lines.map((line) => `<p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:16px;line-height:1.4;color:#111;">${escapeHtml(line)}</p>`).join("");
 }
 
+function ticketDetailLines(ticket: ShowTicket, order: ShowOrder): string[] {
+  const perkIds = parsePerkIds(ticket.perks || order.perks);
+  const shirtSize = ticket.shirtSize || (ticket.perks ? "" : order.shirtSize);
+  const perkLines = describePerks(perkIds, "").filter((line) => line !== "Shirt");
+  return [
+    ticket.tierName || order.tierName,
+    ticketEntryCopy(perkIds).email,
+    ...perkLines,
+    ...(shirtSize ? [`Shirt size: ${shirtSize}`] : []),
+  ];
+}
+
 export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody {
-  const perkIds = parsePerkIds(order.perks);
-  const perks = describePerks(perkIds, order.shirtSize);
-  const entry = ticketEntryCopy(perkIds).email;
   const blocks = tickets.map((ticket, index) => {
     const url = ticketCheckinUrl(order.siteOrigin || "https://officialheromusic.com", ticket.code);
     const contentId = `ticket-qr-${index + 1}`;
-    return { ticket, url, contentId };
+    return { ticket, url, contentId, lines: ticketDetailLines(ticket, order) };
   });
+  const summary =
+    blocks.length > 0
+      ? [`Tickets for ${order.buyerName}`, ...ticketMoneyLines(order)]
+      : [
+          `Tickets for ${order.buyerName}`,
+          order.tierName,
+          ticketEntryCopy(parsePerkIds(order.perks)).email,
+          ...describePerks(parsePerkIds(order.perks), order.shirtSize),
+          ...ticketMoneyLines(order),
+        ];
   const text = [
     ...eventLines(),
     "",
-    `Tickets for ${order.buyerName}`,
-    order.tierName,
-    entry,
-    ...perks,
-    ...ticketMoneyLines(order),
+    ...summary,
     "",
     ...blocks.flatMap((block, index) => [
       `Ticket ${index + 1} of ${blocks.length}`,
-      entry,
+      ...block.lines,
       `Code: ${block.ticket.code}`,
       block.url,
       "",
@@ -82,11 +104,11 @@ export function ticketEmail(order: ShowOrder, tickets: ShowTicket[]): EmailBody 
   const html = [
     `<div style="background:#ffffff;color:#111;padding:24px;">`,
     paragraph(eventLines()),
-    paragraph([`Tickets for ${order.buyerName}`, order.tierName, entry, ...perks, ...ticketMoneyLines(order)]),
+    paragraph(summary),
     ...blocks.map(
       (block, index) => `<div style="margin:20px 0;padding:16px;border:2px solid #111;">
         <p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:18px;font-weight:700;">Ticket ${index + 1} of ${blocks.length}</p>
-        <p style="margin:0 0 8px;font-family:Arial,sans-serif;font-size:16px;font-weight:700;">${escapeHtml(entry)}</p>
+        ${paragraph(block.lines)}
         <p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:16px;">Code: ${escapeHtml(block.ticket.code)}</p>
         <img src="cid:${block.contentId}" alt="QR code for ${escapeHtml(block.ticket.code)}" width="280" height="280" />
         <p style="margin:12px 0 0;font-family:Arial,sans-serif;font-size:14px;">${escapeHtml(block.url)}</p>

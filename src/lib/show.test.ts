@@ -18,10 +18,10 @@ import {
 import { ownerSponsorshipEmail, ownerVolunteerEmail, sponsorshipReceiptEmail, ticketEmail, volunteerConfirmationEmail } from "./show-copy.ts";
 import { showOrdersToCsv } from "./show-csv.ts";
 import { requestIsSameOrigin } from "./show-http.ts";
-import { parseDollarsToCents, parseSponsorshipFields, parseTicketFields, parseVolunteerFields, shirtSizeForTier } from "./show-input.ts";
+import { parseDollarsToCents, parseSponsorshipFields, parseTicketCart, parseTicketFields, parseVolunteerFields, shirtSizeForTier } from "./show-input.ts";
 import { detectLogo } from "./show-logo.ts";
 import { isCheckoutSessionId, showStripeSecret } from "./show-stripe.ts";
-import { addedSalesTaxCents, includedSalesTaxCents, priceTicketOrder, ticketTaxMode } from "./show-tax.ts";
+import { addedSalesTaxCents, includedSalesTaxCents, priceSubtotal, priceTicketOrder, ticketTaxMode } from "./show-tax.ts";
 import { publicSitemapPaths } from "./sitemap-paths.ts";
 import type { ShowOrder } from "./show-types.ts";
 
@@ -243,6 +243,39 @@ test("capacity, sales flag, tax, and live stripe key guards", () => {
   const included = priceTicketOrder(5000, 1, "included");
   assert.equal(included.totalCents, 5000);
   assert.equal(included.taxCents, 439);
+  const mixed = priceSubtotal(14000, "added");
+  assert.equal(mixed.subtotalCents, 14000);
+  assert.equal(mixed.taxCents, 1348);
+  assert.equal(mixed.totalCents, 15348);
+  const cart = parseTicketCart({
+    name: "Ada Fan",
+    email: "ada@example.com",
+    items: [
+      { tierId: "ga", quantity: 1, shirtSizes: [] },
+      { tierId: "ga-meet", quantity: 1, shirtSizes: [] },
+      { tierId: "ga-shirt", quantity: 2, shirtSizes: ["M", "2XL"] },
+    ],
+  });
+  assert.equal(cart.ok, true);
+  if (cart.ok) {
+    assert.deepEqual(
+      cart.value.seats.map((seat) => ({ tier: seat.tier.id, size: seat.shirtSize })),
+      [
+        { tier: "ga", size: "" },
+        { tier: "ga-meet", size: "" },
+        { tier: "ga-shirt", size: "M" },
+        { tier: "ga-shirt", size: "2XL" },
+      ],
+    );
+  }
+  assert.equal(
+    parseTicketCart({
+      name: "Ada Fan",
+      email: "ada@example.com",
+      items: [{ tierId: "ga-shirt", quantity: 2, shirtSizes: ["M"] }],
+    }).ok,
+    false,
+  );
   assert.equal(isCheckoutSessionId("cs_test_b0odOsHv3Q7AH6yeSgmkbGkP5b0gRoTS"), true);
   assert.equal(isCheckoutSessionId("cs_live_abc123"), true);
   assert.equal(isCheckoutSessionId("pi_test_abc"), false);
@@ -340,6 +373,38 @@ test("emails and csv say sponsorship and name the perks", () => {
   assert.match(shirtMail.text, /Eldon, MO sales tax \(9\.625%\)/);
   assert.match(shirtMail.text, /\$4\.81/);
   assert.match(shirtMail.text, /\$54\.81/);
+  const mixedOrder: ShowOrder = {
+    ...order,
+    id: 42,
+    tierId: "mixed",
+    tierName: "General Admission · GA + Meet & Greet with #Hero · GA + Meet & Greet + event t-shirt",
+    perks: "",
+    quantity: 4,
+    unitAmountCents: 0,
+    amountCents: 15348,
+    taxCents: 1348,
+    shirtSize: "",
+    tickets: [
+      { code: "SA-AAAA-BBBB-CCCC-DDDD", tierId: "ga", tierName: "General Admission", perks: "doors", shirtSize: "", redeemedAt: null },
+      { code: "SA-EEEE-FFFF-GGGG-HHHH", tierId: "ga-meet", tierName: "GA + Meet & Greet with #Hero", perks: "early-admission,meet-greet", shirtSize: "", redeemedAt: null },
+      { code: "SA-JJJJ-KKKK-LLLL-MMMM", tierId: "ga-shirt", tierName: "GA + Meet & Greet + event t-shirt", perks: "early-admission,meet-greet,shirt", shirtSize: "M", redeemedAt: null },
+      { code: "SA-NNNN-PPPP-QQQQ-RRRR", tierId: "ga-shirt", tierName: "GA + Meet & Greet + event t-shirt", perks: "early-admission,meet-greet,shirt", shirtSize: "2XL", redeemedAt: null },
+    ],
+  };
+  const mixedMail = ticketEmail(mixedOrder, mixedOrder.tickets);
+  assert.match(mixedMail.text, /Ticket 1 of 4/);
+  assert.match(mixedMail.text, /Ticket 4 of 4/);
+  assert.match(mixedMail.text, /Entry: 5:00 PM CT general admission/);
+  assert.match(mixedMail.text, /Entry: 4:00 PM CT early admission/);
+  assert.match(mixedMail.text, /Shirt size: M/);
+  assert.match(mixedMail.text, /Shirt size: 2XL/);
+  assert.match(mixedMail.text, /Subtotal: \$140\.00/);
+  assert.match(mixedMail.text, /\$13\.48/);
+  assert.match(mixedMail.text, /Total: \$153\.48/);
+  assert.equal(mixedMail.html.match(/cid:ticket-qr-/g)?.length, 4);
+  const mixedCsv = showOrdersToCsv([mixedOrder]);
+  assert.equal(mixedCsv.split("\r\n").filter((line) => line.startsWith("42,")).length, 4);
+  assert.match(mixedCsv, /42,Ada Fan/);
   assert.match(shirtMail.html, /Shirt size: 2XL/);
   assert.doesNotMatch(`${shirtMail.subject}\n${shirtMail.text}\n${shirtMail.html}`, /donat|deductible/i);
   const shirtCsv = showOrdersToCsv([shirtOrder]);
@@ -461,7 +526,8 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(tour, /SHOW\.location/);
   assert.match(tour, /set-apart#tickets/);
   assert.match(tickets, /Tickets on sale soon/);
-  assert.match(tickets, /Get tickets/);
+  assert.match(tickets, /Fewer /);
+  assert.match(tickets, /Sales tax is added at checkout/);
   assert.match(tickets, /SHIRT_SIZES/);
   assert.match(checkout, /ticketEntryCopy/);
   assert.match(checkout, /ticketsOnSale\(\)/);
@@ -478,6 +544,8 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(page, /Sales tax is added at checkout/);
   assert.doesNotMatch(page, /room holds|tickets left/i);
   assert.match(tickets, /tier\.includes/);
+  assert.match(tickets, /Checkout/);
+  assert.match(tickets, /Shirt \{index \+ 1\} size/);
   assert.doesNotMatch(tickets, /tickets left|room holds/i);
   assert.match(page, /DOORS_LINE/);
   assert.match(config, /Sponsored by \$\{names\[0\]\}/);

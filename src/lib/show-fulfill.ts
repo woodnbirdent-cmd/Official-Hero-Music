@@ -92,6 +92,7 @@ export type CheckoutConfirmation =
       tierName: string;
       entry: string;
       shirtSize: string;
+      seats: { tierName: string; entry: string; shirtSize: string }[];
       quantity: number;
       taxCents: number;
       amountCents: number;
@@ -119,8 +120,22 @@ export async function confirmCheckoutSession(sessionId: string): Promise<Checkou
       orderId: order.id,
       email: order.buyerEmail,
       tierName: order.tierName,
-      entry: order.kind === "ticket" ? ticketEntryCopy(parsePerkIds(order.perks)).email : "",
-      shirtSize: order.shirtSize,
+      entry:
+        order.kind !== "ticket"
+          ? ""
+          : order.tickets.length > 0
+            ? [...new Set(order.tickets.map((ticket) => ticketEntryCopy(parsePerkIds(ticket.perks || order.perks)).email))].join("; ")
+            : ticketEntryCopy(parsePerkIds(order.perks)).email,
+      shirtSize:
+        order.tickets.map((ticket) => ticket.shirtSize).filter(Boolean).join(", ") || order.shirtSize,
+      seats:
+        order.kind !== "ticket"
+          ? []
+          : order.tickets.map((ticket) => ({
+              tierName: ticket.tierName || order.tierName,
+              entry: ticketEntryCopy(parsePerkIds(ticket.perks || order.perks)).email,
+              shirtSize: ticket.shirtSize,
+            })),
       quantity: order.quantity,
       taxCents: order.taxCents,
       amountCents: order.amountCents,

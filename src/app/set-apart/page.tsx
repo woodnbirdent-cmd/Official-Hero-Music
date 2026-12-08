@@ -130,7 +130,10 @@ export default async function SetApartPage({
             {taxMode === "included" ? "Sales tax is included in the price." : "Sales tax is added at checkout."}
           </p>
           <div className="mt-8">
-            <TicketPurchase availability={availability} />
+            <TicketPurchase
+              availability={availability}
+              taxNote={taxMode === "included" ? "Sales tax is included in the price." : "Sales tax is added at checkout."}
+            />
           </div>
         </section>
 
