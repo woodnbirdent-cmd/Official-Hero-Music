@@ -10,8 +10,8 @@ import {
   checkinCookieValue,
   checkinPasswordMatches,
 } from "@/lib/show-checkin";
-import { redeemTicket } from "@/lib/show-store";
-import type { RedeemResult } from "@/lib/show-types";
+import { lookupDoorTickets, redeemTicket } from "@/lib/show-store";
+import type { DoorLookup, RedeemResult } from "@/lib/show-types";
 
 const failures = new Map<string, { count: number; reset: number }>();
 
@@ -64,11 +64,18 @@ export async function unlockCheckin(formData: FormData): Promise<void> {
   redirect(code ? `/checkin?code=${encodeURIComponent(code)}` : "/checkin");
 }
 
-export async function redeemCheckin(rawCode: string): Promise<RedeemResult> {
+async function doorUnlocked(): Promise<boolean> {
   const expected = process.env.TICKET_CHECKIN_PASSWORD || "";
   const jar = await cookies();
-  if (!expected || !checkinCookieMatches(jar.get(CHECKIN_COOKIE)?.value, expected)) {
-    return { status: "locked" };
-  }
+  return Boolean(expected) && checkinCookieMatches(jar.get(CHECKIN_COOKIE)?.value, expected);
+}
+
+export async function redeemCheckin(rawCode: string): Promise<RedeemResult> {
+  if (!(await doorUnlocked())) return { status: "locked" };
   return redeemTicket(rawCode);
+}
+
+export async function lookupCheckin(query: string): Promise<DoorLookup[] | "locked"> {
+  if (!(await doorUnlocked())) return "locked";
+  return lookupDoorTickets(query);
 }

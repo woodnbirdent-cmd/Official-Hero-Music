@@ -9,6 +9,7 @@ import {
   SHIRT_SIZES,
   TICKET_TIERS,
   formatDollars,
+  entryGate,
   sponsorCredit,
   ticketCapacity,
   ticketTier,
@@ -67,6 +68,19 @@ test("confirmed ticket tier defaults", () => {
   );
   assert.equal(sponsorCredit(["Alpha", "Beta", "Gamma Studio"]), "Sponsored by Alpha, Beta, and Gamma Studio");
   assert.doesNotMatch(sponsorCredit(), /Hosted by/i);
+  assert.equal(TICKET_TIERS.find((tier) => tier.id === "ga")?.includes, "Entry at 5 PM.");
+  assert.match(TICKET_TIERS.find((tier) => tier.id === "ga-meet")?.includes || "", /Early entry at 4 PM and a meet & greet with #Hero after the show/);
+  assert.match(TICKET_TIERS.find((tier) => tier.id === "ga-shirt")?.includes || "", /SET APART event t-shirt/);
+  const beforeDoors = new Date("2027-01-09T21:30:00.000Z");
+  const earlyWindow = new Date("2027-01-09T22:30:00.000Z");
+  const generalOpen = new Date("2027-01-09T23:30:00.000Z");
+  assert.deepEqual(entryGate(["doors"], beforeDoors), { admit: false, label: "GA - 5 PM entry" });
+  assert.equal(entryGate(["early-admission", "meet-greet"], beforeDoors).admit, false);
+  assert.equal(entryGate(["doors"], earlyWindow).admit, false);
+  assert.equal(entryGate(["doors"], earlyWindow).label, "GA - 5 PM entry");
+  assert.equal(entryGate(["early-admission"], earlyWindow).admit, true);
+  assert.equal(entryGate(["doors"], generalOpen).admit, true);
+  assert.equal(entryGate(["doors"], new Date("2026-12-08T16:00:00.000Z")).admit, false);
 });
 
 test("check-in flags follow the tier perks and only show a shirt size when one was collected", () => {
@@ -444,7 +458,6 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(page, /SHOW\.timeLabel/);
   assert.match(page, /SHOW\.headliner/);
   assert.match(page, /SHOW\.withLine/);
-  assert.match(page, /\$50/);
   assert.match(tour, /SHOW\.location/);
   assert.match(tour, /set-apart#tickets/);
   assert.match(tickets, /Tickets on sale soon/);
@@ -461,9 +474,12 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(config, /headliner: "#Hero"/);
   assert.match(config, /Worship by Aubrey/);
   assert.match(config, /1MORE24 & WNB Lighting and Sound/);
-  assert.match(page, /sponsorCredit\(\)/);
+  assert.doesNotMatch(page, /sponsorCredit\(|SHOW_SPONSORS/);
+  assert.match(page, /Sales tax is added at checkout/);
+  assert.doesNotMatch(page, /room holds|tickets left/i);
+  assert.match(tickets, /tier\.includes/);
+  assert.doesNotMatch(tickets, /tickets left|room holds/i);
   assert.match(page, /DOORS_LINE/);
-  assert.match(page, /SHOW_SPONSORS\.map/);
   assert.match(config, /Sponsored by \$\{names\[0\]\}/);
   assert.match(config, /"1MORE24"/);
   assert.match(config, /Early entry 4 PM/);

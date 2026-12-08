@@ -2,14 +2,26 @@ import type { CheckinFlag } from "./show-codes";
 
 export type RedeemResult =
   | {
-      status: "valid" | "used";
+      status: "valid" | "used" | "early";
+      buyerName: string;
       tierName: string;
       shirtSize: string;
+      entryLabel: string;
       flags: CheckinFlag[];
       redeemedAt: string;
       redeemedLabel: string;
     }
   | { status: "not_found" | "locked" };
+
+export type DoorLookup = {
+  code: string;
+  buyerName: string;
+  buyerEmail: string;
+  tierName: string;
+  shirtSize: string;
+  entryLabel: string;
+  used: boolean;
+};
 
 export type ShowKind = "ticket" | "sponsorship" | "volunteer";
 export type SponsorType = "" | "community" | "business";

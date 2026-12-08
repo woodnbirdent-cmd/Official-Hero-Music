@@ -62,6 +62,19 @@ export function ticketEntryCopy(perks: readonly string[]) {
   return perks.includes("early-admission") ? EARLY_ADMISSION : GENERAL_DOORS;
 }
 
+/** 4:00 PM and 5:00 PM CT on Saturday, January 9, 2027. January is Central Standard Time. */
+export const EARLY_DOOR_AT = new Date("2027-01-09T22:00:00.000Z");
+export const GENERAL_DOOR_AT = new Date("2027-01-09T23:00:00.000Z");
+
+/** Door staff see this before a ticket is admitted. A $15 ticket before 5 PM says "GA - 5 PM entry". */
+export function entryGate(perks: readonly string[], now = new Date()): { admit: boolean; label: string } {
+  const early = perks.includes("early-admission");
+  return {
+    admit: now.getTime() >= (early ? EARLY_DOOR_AT : GENERAL_DOOR_AT).getTime(),
+    label: early ? "EARLY - 4 PM entry" : "GA - 5 PM entry",
+  };
+}
+
 export const TICKET_PERKS = {
   "early-admission": { label: "Early admission", flag: "EARLY ADMISSION", detail: "4:00 PM CT" },
   doors: { label: "Doors", flag: "DOORS", detail: "5:00 PM CT" },
@@ -80,6 +93,7 @@ export type TicketTier = {
   name: string;
   priceCents: number;
   summary: string;
+  includes: string;
   perks: readonly TicketPerkId[];
   collectShirtSize: boolean;
 };
@@ -90,6 +104,7 @@ export const TICKET_TIERS: readonly TicketTier[] = [
     name: "General Admission",
     priceCents: 1500,
     summary: "Entry to SET APART. Doors at 5:00 PM CT.",
+    includes: "Entry at 5 PM.",
     perks: ["doors"],
     collectShirtSize: false,
   },
@@ -98,6 +113,7 @@ export const TICKET_TIERS: readonly TicketTier[] = [
     name: "GA + Meet & Greet with #Hero",
     priceCents: 2500,
     summary: "Early admission at 4:00 PM CT and a meet & greet with #Hero after the show.",
+    includes: "Early entry at 4 PM and a meet & greet with #Hero after the show.",
     perks: ["early-admission", "meet-greet"],
     collectShirtSize: false,
   },
@@ -106,6 +122,7 @@ export const TICKET_TIERS: readonly TicketTier[] = [
     name: "GA + Meet & Greet + event t-shirt",
     priceCents: 5000,
     summary: "Early admission at 4:00 PM CT, a meet & greet with #Hero after the show, and an event t-shirt.",
+    includes: "Early entry at 4 PM, a meet & greet with #Hero after the show, and a SET APART event t-shirt. Pick a size.",
     perks: ["early-admission", "meet-greet", "shirt"],
     collectShirtSize: true,
   },

@@ -4,9 +4,9 @@ import Image from "next/image";
 import SponsorshipForms from "@/components/show/SponsorshipForms";
 import TicketPurchase from "@/components/show/TicketPurchase";
 import VolunteerForm from "@/components/show/VolunteerForm";
-import { DOORS_LINE, SHOW, SHOW_SPONSORS, sponsorCredit } from "@/lib/show-config";
+import { DOORS_LINE, SHOW } from "@/lib/show-config";
 import { ticketAvailability } from "@/lib/show-store";
-import { ELDON_SALES_TAX_LABEL, ticketTaxMode } from "@/lib/show-tax";
+import { ticketTaxMode } from "@/lib/show-tax";
 
 const gothic = UnifrakturCook({
   weight: "700",
@@ -50,24 +50,11 @@ export default async function SetApartPage({
 }) {
   const [params, availability] = await Promise.all([searchParams, ticketAvailability()]);
   const taxMode = ticketTaxMode();
-  const taxNote =
-    taxMode === "included"
-      ? `Prices include ${ELDON_SALES_TAX_LABEL}.`
-      : `${ELDON_SALES_TAX_LABEL} is added at checkout.`;
 
   return (
     <div className="bg-[#14060a] text-[#f6efe4]">
       <div className="mx-auto max-w-6xl px-4 py-10 md:py-14">
-        <p className="mx-auto max-w-2xl text-center text-sm leading-6 text-[#f6efe4]/90">{sponsorCredit()}</p>
-        <ul className="mx-auto mt-4 flex max-w-3xl flex-wrap items-center justify-center gap-x-5 gap-y-2">
-          {SHOW_SPONSORS.map((name) => (
-            <li key={name} className="text-xs font-bold uppercase tracking-[0.16em] text-[#f6efe4]">
-              {name}
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:gap-12">
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:gap-12">
           <div className="mx-auto w-full max-w-md lg:max-w-none">
             <Image
               src={SHOW.story}
@@ -140,11 +127,10 @@ export default async function SetApartPage({
           <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#ff4b4b]">Tickets</p>
           <h2 className="mt-3 font-display text-5xl tracking-wide text-[#f6efe4] sm:text-6xl">Get tickets</h2>
           <p className="mt-4 max-w-2xl text-[#f6efe4]/80">
-            {SHOW.name} at {SHOW.venue}. The room holds 250–350. {taxNote} The $50 ticket includes an event
-            t-shirt. One size covers every shirt in that order.
+            {taxMode === "included" ? "Sales tax is included in the price." : "Sales tax is added at checkout."}
           </p>
           <div className="mt-8">
-            <TicketPurchase availability={availability} taxMode={taxMode} />
+            <TicketPurchase availability={availability} />
           </div>
         </section>
 
