@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { sendOrderBuyerEmail, sendOrderOwnerEmail } from "@/lib/show-email";
-import { showStripeSecret } from "@/lib/show-stripe";
+import { isCheckoutSessionId, showStripeSecret } from "@/lib/show-stripe";
 import {
   ShowError,
   getShowOrder,
@@ -97,7 +97,7 @@ export type CheckoutConfirmation =
 
 /** Confirms a paid Checkout from the success page. The webhook uses the same fulfillment. */
 export async function confirmCheckoutSession(sessionId: string): Promise<CheckoutConfirmation> {
-  if (!/^cs_[A-Za-z0-9]+$/.test(sessionId)) return { status: "missing" };
+  if (!isCheckoutSessionId(sessionId)) return { status: "missing" };
   const secret = showStripeSecret();
   if (!secret) return { status: "pending" };
   try {
