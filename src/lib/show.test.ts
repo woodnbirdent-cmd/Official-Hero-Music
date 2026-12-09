@@ -232,7 +232,8 @@ test("emails and csv say sponsorship and name the perks", () => {
   assert.match(email.text, /Meet & greet \(After the show\)/);
   assert.match(email.text, /SA-ABCD-EFGH-JKLM-NPQR/);
   assert.match(email.text, /5–9 PM CT/);
-  assert.match(email.text, /Location TBA/);
+  assert.match(email.text, /Eldon Community Center, 309 E 2nd St, Eldon, MO 65026/);
+  assert.doesNotMatch(email.text, /Location TBA|Nicky/i);
   assert.doesNotMatch(email.text, /Building Community Bridges|Solid Rock/);
   assert.doesNotMatch(email.text, /shirt/i);
   assert.doesNotMatch(`${email.subject}\n${email.text}\n${email.html}`, /donat|deductible/i);
@@ -342,16 +343,25 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.match(page, /SHOW\.headliner/);
   assert.match(page, /SHOW\.withLine/);
   assert.match(tour, /SHOW\.location/);
-  assert.match(config, /location: "Location TBA"/);
+  assert.match(config, /location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026"/);
+  assert.match(config, /dateLabel: "Saturday, January 9, 2027"/);
   assert.match(config, /timeLabel: "5–9 PM CT"/);
-  assert.match(config, /headliner: "#HERO"/);
-  assert.match(config, /worship by Aubrey/);
+  assert.match(config, /headliner: "#Hero"/);
+  assert.match(config, /withLine: "OTG Zico · Worship by Aubrey"/);
+  assert.doesNotMatch(config, /Nicky|Gracious|Location TBA/i);
+  for (const file of walk(path.join(root, "src"))) {
+    assert.equal(/nicky/i.test(fs.readFileSync(file, "utf8")), false, file);
+  }
   assert.match(page, /SHOW\.poster/);
   assert.match(page, /SHOW\.story/);
-  assert.match(config, /set-apart-poster\.jpg/);
-  assert.match(config, /set-apart-story\.jpg/);
-  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.jpg")), true);
-  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.jpg")), true);
+  assert.match(config, /set-apart-poster-v5\.jpg/);
+  assert.match(config, /set-apart-story-v5\.jpg/);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster-v5.jpg")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story-v5.jpg")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.jpg")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.jpg")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.png")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.png")), false);
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-flyer.png")), false);
   assert.doesNotMatch(publicCopy, /Building Community Bridges|Solid Rock/);
   assert.doesNotMatch(publicCopy, /\$15|\$25|\$50|General Admission|Ticket \+/);
