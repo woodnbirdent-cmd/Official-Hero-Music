@@ -4,7 +4,7 @@ import Link from "next/link";
 import BandsintownWidget from "@/components/BandsintownWidget";
 import { ParallaxLayer, ParallaxRoot } from "@/components/parallax";
 import { BANDSINTOWN, SITE } from "@/lib/constants";
-import { SHOW } from "@/lib/show-config";
+import { SHOW, ticketsOnSale } from "@/lib/show-config";
 
 export const metadata: Metadata = {
   title: "Tour",
@@ -32,6 +32,7 @@ export default function TourPage() {
           <p className="mt-2 text-sm text-hero-muted">
             {SHOW.presenters} present {SHOW.headliner}, with {SHOW.withLine}.
           </p>
+          {!ticketsOnSale() && <p className="mt-3 text-sm font-bold text-white">{SHOW.saleLine}</p>}
           <Link href="/set-apart#tickets" className="btn-primary mt-5">
             Get tickets
           </Link>

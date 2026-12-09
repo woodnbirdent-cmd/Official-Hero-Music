@@ -4,7 +4,7 @@ import Image from "next/image";
 import SponsorshipForms from "@/components/show/SponsorshipForms";
 import TicketPurchase from "@/components/show/TicketPurchase";
 import VolunteerForm from "@/components/show/VolunteerForm";
-import { DOORS_LINE, SHOW } from "@/lib/show-config";
+import { DOORS_LINE, SHOW, ticketsOnSale } from "@/lib/show-config";
 import { ticketAvailability } from "@/lib/show-store";
 import { ticketTaxMode } from "@/lib/show-tax";
 
@@ -14,7 +14,7 @@ const gothic = UnifrakturCook({
   display: "swap",
 });
 
-const description = `${SHOW.presenters} present ${SHOW.name}, featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}.`;
+const description = `${SHOW.presenters} present ${SHOW.name}, featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}.${ticketsOnSale() ? "" : ` ${SHOW.saleLine}`}`;
 
 const flyerAlt = `${SHOW.name} flyer. ${SHOW.presenters} present. Featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}.`;
 
@@ -93,6 +93,9 @@ export default async function SetApartPage({
               {SHOW.address}
             </p>
             <p className="mt-4 text-center text-sm font-bold leading-6 text-[#f6efe4]">{DOORS_LINE}</p>
+            {!ticketsOnSale() && (
+              <p className="mt-6 text-center text-base font-bold text-[#f6efe4]">{SHOW.saleLine}</p>
+            )}
 
             {params.canceled === "1" && (
               <p className="mt-6 border border-[#e10600] px-4 py-3 text-sm text-[#f6efe4]" role="status">

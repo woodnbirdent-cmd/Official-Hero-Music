@@ -541,6 +541,9 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(config, /headliner: "#Hero"/);
   assert.match(config, /withLine: "OTG Zico · Worship by Aubrey"/);
   assert.match(config, /1MORE24 & WNB Lighting and Sound/);
+  assert.match(config, /saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT."/);
+  assert.match(page, /SHOW\.saleLine/);
+  assert.match(tour, /SHOW\.saleLine/);
   assert.doesNotMatch(config, /Nicky|Gracious|Location TBA/i);
   assert.doesNotMatch(page, /sponsorCredit\(|SHOW_SPONSORS/);
   assert.match(page, /Sales tax is added at checkout/);
@@ -585,7 +588,8 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(banner, /SHOW\.headliner/);
   assert.match(banner, /SHOW\.withLine/);
   assert.match(banner, /SHOW\.poster/);
-  assert.doesNotMatch(`${home}\n${banner}`, /TicketPurchase|General Admission|\$15|donat|Building Community Bridges|Solid Rock/i);
+  assert.match(banner, /SHOW\.saleLine/);
+  assert.doesNotMatch(`${home}\n${banner}`, /TicketPurchase|General Admission|\$15|on sale soon|Get Tickets|donat|Building Community Bridges|Solid Rock/i);
   assert.match(nav, /href: "\/set-apart"/);
   assert.doesNotMatch(nav, /href: "\/tickets"/);
   assert.match(redirect, /source: "\/tickets", destination: "\/set-apart"/);

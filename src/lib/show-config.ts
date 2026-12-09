@@ -17,6 +17,7 @@ export const SHOW = {
   venue: "Eldon Community Center",
   address: "309 E 2nd St, Eldon, MO 65026",
   location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026",
+  saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT.",
   headliner: "#Hero",
   withLine: "OTG Zico · Worship by Aubrey",
   poster: "/show/set-apart-poster-v5.jpg",
