@@ -334,10 +334,10 @@ test("emails and csv say sponsorship and name the perks", () => {
   assert.match(email.text, /Meet & greet \(After the show\)/);
   assert.match(email.text, /SA-ABCD-EFGH-JKLM-NPQR/);
   assert.match(email.text, /5–9 PM CT/);
-  assert.match(email.text, /Eldon Community Center/);
+  assert.match(email.text, /Eldon Community Center, 309 E 2nd St, Eldon, MO 65026/);
   assert.match(email.text, /#Hero/);
   assert.match(email.text, /OTG Zico/);
-  assert.doesNotMatch(email.text, /Nicky|Gracious|Location TBA/);
+  assert.doesNotMatch(email.text, /Nicky|Gracious|Location TBA/i);
   assert.doesNotMatch(email.text, /Building Community Bridges|Solid Rock/);
   assert.doesNotMatch(email.text, /shirt/i);
   const shirtOrder: ShowOrder = {
@@ -536,10 +536,12 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(success, /confirmCheckoutSession/);
   assert.match(success, /Shirt size/);
   assert.match(config, /location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026"/);
+  assert.match(config, /dateLabel: "Saturday, January 9, 2027"/);
   assert.match(config, /timeLabel: "5–9 PM CT"/);
   assert.match(config, /headliner: "#Hero"/);
-  assert.match(config, /Worship by Aubrey/);
+  assert.match(config, /withLine: "OTG Zico · Worship by Aubrey"/);
   assert.match(config, /1MORE24 & WNB Lighting and Sound/);
+  assert.doesNotMatch(config, /Nicky|Gracious|Location TBA/i);
   assert.doesNotMatch(page, /sponsorCredit\(|SHOW_SPONSORS/);
   assert.match(page, /Sales tax is added at checkout/);
   assert.doesNotMatch(page, /room holds|tickets left/i);
@@ -555,12 +557,19 @@ test("public show page lists tickets and keeps sponsorships and volunteers", () 
   assert.match(config, /Doors: 4 PM early admission \(\$25 & \$50 tickets\)/);
   assert.doesNotMatch(publicCopy, /Hosted by/i);
   assert.doesNotMatch(publicCopy, /Nicky|Gracious|#HERO|Location TBA/);
+  for (const file of walk(path.join(root, "src"))) {
+    assert.equal(/nicky/i.test(fs.readFileSync(file, "utf8")), false, file);
+  }
   assert.match(page, /SHOW\.poster/);
   assert.match(page, /SHOW\.story/);
-  assert.match(config, /set-apart-poster\.jpg/);
-  assert.match(config, /set-apart-story\.jpg/);
-  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.jpg")), true);
-  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.jpg")), true);
+  assert.match(config, /set-apart-poster-v5\.jpg/);
+  assert.match(config, /set-apart-story-v5\.jpg/);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster-v5.jpg")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story-v5.jpg")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.jpg")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.jpg")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-poster.png")), false);
+  assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.png")), false);
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-flyer.png")), false);
   assert.doesNotMatch(publicCopy, /Building Community Bridges|Solid Rock/);
   assert.match(publicCopy, /General Admission/);

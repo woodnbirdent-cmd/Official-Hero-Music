@@ -19,10 +19,10 @@ export const SHOW = {
   location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026",
   headliner: "#Hero",
   withLine: "OTG Zico · Worship by Aubrey",
-  poster: "/show/set-apart-poster.jpg",
+  poster: "/show/set-apart-poster-v5.jpg",
   posterWidth: 1080,
   posterHeight: 1350,
-  story: "/show/set-apart-story.jpg",
+  story: "/show/set-apart-story-v5.jpg",
   storyWidth: 1080,
   storyHeight: 1920,
 } as const;
