@@ -11,7 +11,7 @@ const gothic = UnifrakturCook({
   display: "swap",
 });
 
-const description = `${SHOW.presenters} present ${SHOW.name}, featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}.`;
+const description = `${SHOW.presenters} present ${SHOW.name}, featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}. ${SHOW.saleLine}`;
 
 const flyerAlt = `${SHOW.name} flyer. ${SHOW.presenters} present. Featuring ${SHOW.headliner}, with ${SHOW.withLine}. ${SHOW.dateLabel}, ${SHOW.timeLabel}. ${SHOW.location}.`;
 
@@ -87,6 +87,7 @@ export default async function SetApartPage({
             <p className="mt-3 text-center text-sm font-bold uppercase tracking-[0.28em] text-[#f6efe4]">
               {SHOW.location}
             </p>
+            <p className="mt-6 text-center text-base font-bold text-[#f6efe4]">{SHOW.saleLine}</p>
 
             {params.canceled === "1" && (
               <p className="mt-6 border border-[#e10600] px-4 py-3 text-sm text-[#f6efe4]" role="status">
