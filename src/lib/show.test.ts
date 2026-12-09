@@ -348,6 +348,9 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.match(config, /timeLabel: "5–9 PM CT"/);
   assert.match(config, /headliner: "#Hero"/);
   assert.match(config, /withLine: "OTG Zico · Worship by Aubrey"/);
+  assert.match(config, /saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT."/);
+  assert.match(page, /SHOW\.saleLine/);
+  assert.match(tour, /SHOW\.saleLine/);
   assert.doesNotMatch(config, /Nicky|Gracious|Location TBA/i);
   for (const file of walk(path.join(root, "src"))) {
     assert.equal(/nicky/i.test(fs.readFileSync(file, "utf8")), false, file);
@@ -364,7 +367,7 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.png")), false);
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-flyer.png")), false);
   assert.doesNotMatch(publicCopy, /Building Community Bridges|Solid Rock/);
-  assert.doesNotMatch(publicCopy, /\$15|\$25|\$50|General Admission|Ticket \+/);
+  assert.doesNotMatch(publicCopy, /\$15|\$25|\$50|General Admission|Ticket \+|on sale soon|Get Tickets|TicketPurchase/);
   assert.doesNotMatch(page, /\bhis\b/i);
   assert.doesNotMatch(config, /Building Community Bridges|Solid Rock/);
   const home = fs.readFileSync(path.join(root, "src/app/page.tsx"), "utf8");
@@ -377,7 +380,8 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.match(banner, /SHOW\.headliner/);
   assert.match(banner, /SHOW\.withLine/);
   assert.match(banner, /SHOW\.poster/);
-  assert.doesNotMatch(`${home}\n${banner}`, /TicketPurchase|General Admission|\$15|donat|Building Community Bridges|Solid Rock/i);
+  assert.match(banner, /SHOW\.saleLine/);
+  assert.doesNotMatch(`${home}\n${banner}`, /TicketPurchase|General Admission|\$15|on sale soon|Get Tickets|donat|Building Community Bridges|Solid Rock/i);
   assert.match(nav, /href: "\/set-apart"/);
   assert.doesNotMatch(nav, /href: "\/tickets"/);
   assert.match(redirect, /source: "\/tickets", destination: "\/set-apart"/);

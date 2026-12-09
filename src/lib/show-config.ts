@@ -16,6 +16,7 @@ export const SHOW = {
   dateLabel: "Saturday, January 9, 2027",
   timeLabel: "5–9 PM CT",
   location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026",
+  saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT.",
   headliner: "#Hero",
   withLine: "OTG Zico · Worship by Aubrey",
   poster: "/show/set-apart-poster-v5.jpg",
