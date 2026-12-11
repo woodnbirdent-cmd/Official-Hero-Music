@@ -6,6 +6,7 @@ import type * as StoreModule from "./show-store.ts";
 
 const databaseUrl = process.env.TEST_DATABASE_URL || "postgres://postgres@127.0.0.1:5432/hero_show_test";
 const emails: Array<{ to?: string[]; subject?: string; text?: string; html?: string; attachments?: unknown[] }> = [];
+const doorOpen = new Date("2027-01-09T23:30:00.000Z");
 
 let store: typeof StoreModule | null = null;
 let db: Pool | null = null;
@@ -132,7 +133,10 @@ test("paid webhook issues one code, emails it, and check-in redeems once", async
   assert.match(code, /^SA-/);
   assert.equal(codeRow.rows[0]?.perks, "early-access,meet-greet");
   assert.equal(codeRow.rows[0]?.shirt_size, "");
-  const [first, second] = await Promise.all([store.redeemTicket(code, db), store.redeemTicket(code, db)]);
+  const [first, second] = await Promise.all([
+    store.redeemTicket(code, db, doorOpen),
+    store.redeemTicket(code, db, doorOpen),
+  ]);
   assert.deepEqual([first.status, second.status].sort(), ["used", "valid"]);
   const valid = first.status === "valid" ? first : second;
   if (valid.status === "valid") {
@@ -142,7 +146,7 @@ test("paid webhook issues one code, emails it, and check-in redeems once", async
     );
     assert.equal(valid.flags.some((flag) => flag.flag === "SHIRT"), false);
   }
-  assert.equal((await store.redeemTicket(code, db)).status, "used");
+  assert.equal((await store.redeemTicket(code, db, doorOpen)).status, "used");
   assert.equal((await store.redeemTicket("SA-ZZZZ-ZZZZ-ZZZZ-ZZZZ", db)).status, "not_found");
   const { showOrdersToCsv } = await import("./show-csv.ts");
   const csv = showOrdersToCsv(await store.listShowOrders(db));
@@ -183,7 +187,7 @@ test("shirt tier stores a size and general admission has no perk flags", async (
     },
     db,
   );
-  const redeemed = await store.redeemTicket(paid.tickets[0]?.code || "", db);
+  const redeemed = await store.redeemTicket(paid.tickets[0]?.code || "", db, doorOpen);
   assert.equal(redeemed.status, "valid");
   if (redeemed.status === "valid") {
     assert.deepEqual(
@@ -221,7 +225,7 @@ test("shirt tier stores a size and general admission has no perk flags", async (
     },
     db,
   );
-  const generalRedeem = await store.redeemTicket(generalPaid.tickets[0]?.code || "", db);
+  const generalRedeem = await store.redeemTicket(generalPaid.tickets[0]?.code || "", db, doorOpen);
   assert.equal(generalRedeem.status, "valid");
   if (generalRedeem.status === "valid") assert.deepEqual(generalRedeem.flags, []);
 });

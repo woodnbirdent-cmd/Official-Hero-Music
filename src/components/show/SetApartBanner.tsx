@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { SHOW } from "@/lib/show-config";
+import { SHOW, ticketsOnSale } from "@/lib/show-config";
 
 export default function SetApartBanner() {
   return (
@@ -29,7 +29,7 @@ export default function SetApartBanner() {
             {SHOW.dateLabel} · {SHOW.timeLabel}
           </p>
           <p className="mt-3 text-xs font-bold uppercase tracking-[0.22em]">{SHOW.location}</p>
-          <p className="mt-3 text-sm font-bold text-[#f6efe4]">{SHOW.saleLine}</p>
+          {!ticketsOnSale() && <p className="mt-3 text-sm font-bold text-[#f6efe4]">{SHOW.saleLine}</p>}
           <p className="mt-4 text-sm font-bold uppercase tracking-wider text-[#f6efe4] underline decoration-[#e10600] underline-offset-4 group-hover:decoration-[#f6efe4]">
             See the show
           </p>

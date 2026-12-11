@@ -2,19 +2,20 @@
  * SET APART ticket and sponsorship settings.
  * Change tiers here. Pages, checkout, emails, and check-in read this file.
  *
- * Confirmed defaults:
+ * Ticket tiers:
  * - $15 General Admission
- * - $25 Ticket + Early Access + Meet & Greet (no shirt)
- * - $50 Ticket + Shirt + Meet & Greet (no early access; shirt size collected)
- * The $50 tier's contents can still change by editing this object.
+ * - $25 GA + Meet & Greet with #Hero
+ * - $50 GA + Meet & Greet + event t-shirt (shirt size collected)
  */
 
 export const SHOW = {
   id: "set-apart",
   name: "SET APART",
-  presenters: "Official Hero Music & WNB Lighting and Sound",
+  presenters: "1MORE24 & WNB Lighting and Sound",
   dateLabel: "Saturday, January 9, 2027",
   timeLabel: "5–9 PM CT",
+  venue: "Eldon Community Center",
+  address: "309 E 2nd St, Eldon, MO 65026",
   location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026",
   saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT.",
   headliner: "#Hero",
@@ -27,7 +28,57 @@ export const SHOW = {
   storyHeight: 1920,
 } as const;
 
+/** Edit this list to change the credit line. The last name is the one after "and". */
+export const SHOW_SPONSORS = [
+  "1MORE24",
+  "WNB Lighting and Sound",
+  "Modern Litho",
+  "C&S Employment Solutions",
+] as const;
+
+export function sponsorCredit(names: readonly string[] = SHOW_SPONSORS): string {
+  if (names.length === 0) return "Sponsored by";
+  if (names.length === 1) return `Sponsored by ${names[0]}`;
+  if (names.length === 2) return `Sponsored by ${names[0]} and ${names[1]}`;
+  return `Sponsored by ${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+export const DOORS_LINE = "Doors: 4 PM early admission ($25 & $50 tickets) · 5 PM general admission";
+
+export const EARLY_ADMISSION = {
+  card: "Early entry 4 PM",
+  detail: "4:00 PM CT",
+  stripe: "Early admission 4:00 PM CT.",
+  email: "Entry: 4:00 PM CT early admission",
+} as const;
+
+export const GENERAL_DOORS = {
+  card: "Doors 5 PM",
+  detail: "5:00 PM CT",
+  stripe: "Doors 5:00 PM CT.",
+  email: "Entry: 5:00 PM CT general admission",
+} as const;
+
+export function ticketEntryCopy(perks: readonly string[]) {
+  return perks.includes("early-admission") ? EARLY_ADMISSION : GENERAL_DOORS;
+}
+
+/** 4:00 PM and 5:00 PM CT on Saturday, January 9, 2027. January is Central Standard Time. */
+export const EARLY_DOOR_AT = new Date("2027-01-09T22:00:00.000Z");
+export const GENERAL_DOOR_AT = new Date("2027-01-09T23:00:00.000Z");
+
+/** Door staff see this before a ticket is admitted. A $15 ticket before 5 PM says "GA - 5 PM entry". */
+export function entryGate(perks: readonly string[], now = new Date()): { admit: boolean; label: string } {
+  const early = perks.includes("early-admission");
+  return {
+    admit: now.getTime() >= (early ? EARLY_DOOR_AT : GENERAL_DOOR_AT).getTime(),
+    label: early ? "EARLY - 4 PM entry" : "GA - 5 PM entry",
+  };
+}
+
 export const TICKET_PERKS = {
+  "early-admission": { label: "Early admission", flag: "EARLY ADMISSION", detail: "4:00 PM CT" },
+  doors: { label: "Doors", flag: "DOORS", detail: "5:00 PM CT" },
   "early-access": { label: "Early access", flag: "EARLY ACCESS" },
   "meet-greet": { label: "Meet & greet", flag: "MEET & GREET", detail: "After the show" },
   shirt: { label: "Shirt", flag: "SHIRT" },
@@ -35,7 +86,7 @@ export const TICKET_PERKS = {
 
 export type TicketPerkId = keyof typeof TICKET_PERKS;
 
-export const SHIRT_SIZES = ["S", "M", "L", "XL", "2X"] as const;
+export const SHIRT_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"] as const;
 export type ShirtSize = (typeof SHIRT_SIZES)[number];
 
 export type TicketTier = {
@@ -43,6 +94,7 @@ export type TicketTier = {
   name: string;
   priceCents: number;
   summary: string;
+  includes: string;
   perks: readonly TicketPerkId[];
   collectShirtSize: boolean;
 };
@@ -52,24 +104,27 @@ export const TICKET_TIERS: readonly TicketTier[] = [
     id: "ga",
     name: "General Admission",
     priceCents: 1500,
-    summary: "Entry to SET APART.",
-    perks: [],
+    summary: "Entry to SET APART. Doors at 5:00 PM CT.",
+    includes: "Entry at 5 PM.",
+    perks: ["doors"],
     collectShirtSize: false,
   },
   {
-    id: "early-meet",
-    name: "Ticket + Early Access + Meet & Greet",
+    id: "ga-meet",
+    name: "GA + Meet & Greet with #Hero",
     priceCents: 2500,
-    summary: "Entry, early access, and a meet & greet after the show.",
-    perks: ["early-access", "meet-greet"],
+    summary: "Early admission at 4:00 PM CT and a meet & greet with #Hero after the show.",
+    includes: "Early entry at 4 PM and a meet & greet with #Hero after the show.",
+    perks: ["early-admission", "meet-greet"],
     collectShirtSize: false,
   },
   {
-    id: "shirt-meet",
-    name: "Ticket + Shirt + Meet & Greet",
+    id: "ga-shirt",
+    name: "GA + Meet & Greet + event t-shirt",
     priceCents: 5000,
-    summary: "Entry, a show shirt, and a meet & greet after the show. No early access.",
-    perks: ["shirt", "meet-greet"],
+    summary: "Early admission at 4:00 PM CT, a meet & greet with #Hero after the show, and an event t-shirt.",
+    includes: "Early entry at 4 PM, a meet & greet with #Hero after the show, and a SET APART event t-shirt. Pick a size.",
+    perks: ["early-admission", "meet-greet", "shirt"],
     collectShirtSize: true,
   },
 ];
@@ -82,12 +137,27 @@ export function ticketTier(id: string): TicketTier | undefined {
   return TICKET_TIERS.find((tier) => tier.id === id);
 }
 
+/** The room holds 250–350. Blank uses the top of that range. A higher setting is clamped. */
+export const TICKET_CAPACITY_MIN = 250;
+export const TICKET_CAPACITY_MAX = 350;
+export const TICKET_CAPACITY_DEFAULT = TICKET_CAPACITY_MAX;
+
 export function ticketCapacity(env: NodeJS.ProcessEnv = process.env): number | null {
   const raw = env.TICKET_CAPACITY?.trim() ?? "";
+  if (!raw) return TICKET_CAPACITY_DEFAULT;
   if (!/^\d+$/.test(raw)) return null;
   const value = Number(raw);
-  if (!Number.isSafeInteger(value)) return null;
-  return value;
+  if (!Number.isSafeInteger(value) || value < 1) return null;
+  return Math.min(value, TICKET_CAPACITY_MAX);
+}
+
+/**
+ * Sales stay off until this is 1, true, on, or yes.
+ * Leave it unset in production until checkout should open.
+ */
+export function ticketsOnSale(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.TICKETS_ON_SALE?.trim().toLowerCase() ?? "";
+  return raw === "1" || raw === "true" || raw === "on" || raw === "yes";
 }
 
 /**

@@ -10,30 +10,32 @@ import {
   checkinCookieValue,
   checkinPasswordMatches,
 } from "@/lib/show-checkin";
-import { redeemTicket } from "@/lib/show-store";
-import type { RedeemResult } from "@/lib/show-types";
-
-const failures = new Map<string, { count: number; reset: number }>();
+import { CHECKIN_LOGIN_RULE, clientIpFromHeaders, readShowRateLimit, takeShowRateLimits } from "@/lib/show-rate-limit";
+import { lookupDoorTickets, redeemTicket } from "@/lib/show-store";
+import type { DoorLookup, RedeemResult } from "@/lib/show-types";
 
 async function clientIp(): Promise<string> {
-  const headerList = await headers();
-  return (headerList.get("x-forwarded-for") || "").split(",")[0]?.trim() || "local";
+  return clientIpFromHeaders(await headers());
 }
 
-function limited(ip: string): boolean {
-  const row = failures.get(ip);
-  if (!row || row.reset < Date.now()) return false;
-  return row.count >= 8;
-}
-
-function recordFailure(ip: string): void {
-  const now = Date.now();
-  const row = failures.get(ip);
-  if (!row || row.reset < now) {
-    failures.set(ip, { count: 1, reset: now + 10 * 60 * 1000 });
-    return;
+async function loginLocked(ip: string): Promise<boolean> {
+  try {
+    const current = await readShowRateLimit({ scope: CHECKIN_LOGIN_RULE.scope, key: ip });
+    return current.count >= CHECKIN_LOGIN_RULE.limit;
+  } catch (error) {
+    console.error("Check-in rate limit failed");
+    void error;
+    return false;
   }
-  row.count += 1;
+}
+
+async function recordLoginFailure(ip: string): Promise<void> {
+  try {
+    await takeShowRateLimits({ key: ip, rules: [CHECKIN_LOGIN_RULE] });
+  } catch (error) {
+    console.error("Check-in rate limit failed");
+    void error;
+  }
 }
 
 export async function unlockCheckin(formData: FormData): Promise<void> {
@@ -48,9 +50,9 @@ export async function unlockCheckin(formData: FormData): Promise<void> {
   };
   if (!expected) fail("config");
   const ip = await clientIp();
-  if (limited(ip)) fail("limited");
+  if (await loginLocked(ip)) fail("limited");
   if (!checkinPasswordMatches(password, expected)) {
-    recordFailure(ip);
+    await recordLoginFailure(ip);
     fail("password");
   }
   const jar = await cookies();
@@ -64,11 +66,18 @@ export async function unlockCheckin(formData: FormData): Promise<void> {
   redirect(code ? `/checkin?code=${encodeURIComponent(code)}` : "/checkin");
 }
 
-export async function redeemCheckin(rawCode: string): Promise<RedeemResult> {
+async function doorUnlocked(): Promise<boolean> {
   const expected = process.env.TICKET_CHECKIN_PASSWORD || "";
   const jar = await cookies();
-  if (!expected || !checkinCookieMatches(jar.get(CHECKIN_COOKIE)?.value, expected)) {
-    return { status: "locked" };
-  }
+  return Boolean(expected) && checkinCookieMatches(jar.get(CHECKIN_COOKIE)?.value, expected);
+}
+
+export async function redeemCheckin(rawCode: string): Promise<RedeemResult> {
+  if (!(await doorUnlocked())) return { status: "locked" };
   return redeemTicket(rawCode);
+}
+
+export async function lookupCheckin(query: string): Promise<DoorLookup[] | "locked"> {
+  if (!(await doorUnlocked())) return "locked";
+  return lookupDoorTickets(query);
 }

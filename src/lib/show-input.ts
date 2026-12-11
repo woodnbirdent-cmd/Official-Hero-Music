@@ -77,6 +77,61 @@ export function shirtSizeForTier(
   return { ok: false, error: "Choose a shirt size." };
 }
 
+export type CartSeat = {
+  tier: TicketTier;
+  shirtSize: string;
+};
+
+export type TicketCart = {
+  seats: CartSeat[];
+  name: string;
+  email: string;
+};
+
+export function parseTicketCart(input: {
+  name: unknown;
+  email: unknown;
+  items: unknown;
+}): { ok: true; value: TicketCart } | { ok: false; error: string } {
+  if (!Array.isArray(input.items)) return { ok: false, error: "Choose a ticket." };
+  const seats: CartSeat[] = [];
+  for (const item of input.items) {
+    if (!item || typeof item !== "object") return { ok: false, error: "Choose a ticket." };
+    const record = item as Record<string, unknown>;
+    const tier = typeof record.tierId === "string" ? ticketTier(record.tierId) : undefined;
+    if (!tier) return { ok: false, error: "Choose a ticket." };
+    const rawQuantity = record.quantity;
+    const quantity =
+      rawQuantity === 0 || rawQuantity === "0"
+        ? 0
+        : parseQuantity(rawQuantity);
+    if (quantity == null) {
+      return { ok: false, error: `Quantity must be between 0 and ${TICKET_MAX_QUANTITY}.` };
+    }
+    if (quantity === 0) continue;
+    if (tier.collectShirtSize) {
+      const sizes = Array.isArray(record.shirtSizes) ? record.shirtSizes : [];
+      if (sizes.length !== quantity) return { ok: false, error: "Choose a shirt size for each shirt." };
+      for (const size of sizes) {
+        const parsed = shirtSizeForTier(tier, size);
+        if (!parsed.ok) return parsed;
+        seats.push({ tier, shirtSize: parsed.size });
+      }
+    } else {
+      for (let index = 0; index < quantity; index += 1) seats.push({ tier, shirtSize: "" });
+    }
+  }
+  if (seats.length < 1) return { ok: false, error: "Choose at least one ticket." };
+  if (seats.length > TICKET_MAX_QUANTITY) {
+    return { ok: false, error: `An order can include up to ${TICKET_MAX_QUANTITY} tickets.` };
+  }
+  const name = cleanName(input.name);
+  if (!name) return { ok: false, error: "Enter your name." };
+  const email = cleanEmail(input.email);
+  if (!email) return { ok: false, error: "Enter a valid email." };
+  return { ok: true, value: { seats, name, email } };
+}
+
 export function parseTicketFields(input: {
   tierId: unknown;
   quantity: unknown;

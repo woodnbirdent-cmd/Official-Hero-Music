@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { deliverVolunteerNotice } from "@/lib/show-fulfill";
 import { requestIsSameOrigin, siteOriginFromRequest } from "@/lib/show-http";
 import { parseVolunteerFields } from "@/lib/show-input";
+import { SHOW_FORM_LIMIT_MESSAGE, VOLUNTEER_RULE, enforceShowRateLimit } from "@/lib/show-rate-limit";
 import { ShowError, createVolunteerOrder, showErrorStatus } from "@/lib/show-store";
 
 export const runtime = "nodejs";
@@ -10,6 +11,12 @@ export async function POST(request: Request) {
   if (!requestIsSameOrigin(request.url, request.headers.get("origin"))) {
     return NextResponse.json({ error: "Could not save that sign-up." }, { status: 403 });
   }
+  const limited = await enforceShowRateLimit({
+    headerList: request.headers,
+    rules: [VOLUNTEER_RULE],
+    message: SHOW_FORM_LIMIT_MESSAGE,
+  });
+  if (limited) return limited;
   let form: FormData;
   try {
     form = await request.formData();

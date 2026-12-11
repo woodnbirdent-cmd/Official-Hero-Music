@@ -1,6 +1,9 @@
 import "server-only";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { sendOrderBuyerEmail, sendOrderOwnerEmail } from "@/lib/show-email";
+import { parsePerkIds } from "@/lib/show-codes";
+import { ticketEntryCopy } from "@/lib/show-config";
+import { isCheckoutSessionId, showStripeSecret } from "@/lib/show-stripe";
 import {
   ShowError,
   getShowOrder,
@@ -78,4 +81,68 @@ export async function deliverSponsorshipNotice(orderId: number): Promise<void> {
 
 export async function deliverVolunteerNotice(orderId: number): Promise<void> {
   await deliverSponsorshipNotice(orderId);
+}
+
+export type CheckoutConfirmation =
+  | {
+      status: "confirmed";
+      kind: "ticket" | "sponsorship";
+      orderId: number;
+      email: string;
+      tierName: string;
+      entry: string;
+      shirtSize: string;
+      seats: { tierName: string; entry: string; shirtSize: string }[];
+      quantity: number;
+      taxCents: number;
+      amountCents: number;
+    }
+  | { status: "pending" | "missing" };
+
+/** Confirms a paid Checkout from the success page. The webhook uses the same fulfillment. */
+export async function confirmCheckoutSession(sessionId: string): Promise<CheckoutConfirmation> {
+  if (!isCheckoutSessionId(sessionId)) return { status: "missing" };
+  const secret = showStripeSecret();
+  if (!secret) return { status: "pending" };
+  try {
+    const stripe = new Stripe(secret);
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.payment_status !== "paid") return { status: "pending" };
+    await fulfillPaidCheckout(session);
+    const orderId = orderIdFromMetadata(session.metadata);
+    if (!orderId) return { status: "pending" };
+    const order = await getShowOrder(orderId);
+    if (!order || order.status !== "paid") return { status: "pending" };
+    if (order.kind !== "ticket" && order.kind !== "sponsorship") return { status: "pending" };
+    return {
+      status: "confirmed",
+      kind: order.kind,
+      orderId: order.id,
+      email: order.buyerEmail,
+      tierName: order.tierName,
+      entry:
+        order.kind !== "ticket"
+          ? ""
+          : order.tickets.length > 0
+            ? [...new Set(order.tickets.map((ticket) => ticketEntryCopy(parsePerkIds(ticket.perks || order.perks)).email))].join("; ")
+            : ticketEntryCopy(parsePerkIds(order.perks)).email,
+      shirtSize:
+        order.tickets.map((ticket) => ticket.shirtSize).filter(Boolean).join(", ") || order.shirtSize,
+      seats:
+        order.kind !== "ticket"
+          ? []
+          : order.tickets.map((ticket) => ({
+              tierName: ticket.tierName || order.tierName,
+              entry: ticketEntryCopy(parsePerkIds(ticket.perks || order.perks)).email,
+              shirtSize: ticket.shirtSize,
+            })),
+      quantity: order.quantity,
+      taxCents: order.taxCents,
+      amountCents: order.amountCents,
+    };
+  } catch (error) {
+    console.error("Checkout confirmation failed");
+    void error;
+    return { status: "pending" };
+  }
 }

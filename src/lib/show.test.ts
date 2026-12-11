@@ -6,17 +6,22 @@ import { checkinFlags, describePerks, parseTicketCode } from "./show-codes.ts";
 import {
   BUSINESS_SPONSOR_TIERS,
   COMMUNITY_SPONSOR,
+  SHIRT_SIZES,
   TICKET_TIERS,
   formatDollars,
+  entryGate,
+  sponsorCredit,
   ticketCapacity,
   ticketTier,
+  ticketsOnSale,
 } from "./show-config.ts";
 import { ownerSponsorshipEmail, ownerVolunteerEmail, sponsorshipReceiptEmail, ticketEmail, volunteerConfirmationEmail } from "./show-copy.ts";
 import { showOrdersToCsv } from "./show-csv.ts";
 import { requestIsSameOrigin } from "./show-http.ts";
-import { parseDollarsToCents, parseSponsorshipFields, parseTicketFields, parseVolunteerFields, shirtSizeForTier } from "./show-input.ts";
+import { parseDollarsToCents, parseSponsorshipFields, parseTicketCart, parseTicketFields, parseVolunteerFields, shirtSizeForTier } from "./show-input.ts";
 import { detectLogo } from "./show-logo.ts";
-import { showStripeSecret } from "./show-stripe.ts";
+import { isCheckoutSessionId, showStripeSecret } from "./show-stripe.ts";
+import { addedSalesTaxCents, includedSalesTaxCents, priceSubtotal, priceTicketOrder, ticketTaxMode } from "./show-tax.ts";
 import { publicSitemapPaths } from "./sitemap-paths.ts";
 import type { ShowOrder } from "./show-types.ts";
 
@@ -41,57 +46,85 @@ test("confirmed ticket tier defaults", () => {
       collectShirtSize: tier.collectShirtSize,
     })),
     [
-      { name: "General Admission", priceCents: 1500, perks: [], collectShirtSize: false },
+      { name: "General Admission", priceCents: 1500, perks: ["doors"], collectShirtSize: false },
       {
-        name: "Ticket + Early Access + Meet & Greet",
+        name: "GA + Meet & Greet with #Hero",
         priceCents: 2500,
-        perks: ["early-access", "meet-greet"],
+        perks: ["early-admission", "meet-greet"],
         collectShirtSize: false,
       },
       {
-        name: "Ticket + Shirt + Meet & Greet",
+        name: "GA + Meet & Greet + event t-shirt",
         priceCents: 5000,
-        perks: ["shirt", "meet-greet"],
+        perks: ["early-admission", "meet-greet", "shirt"],
         collectShirtSize: true,
       },
     ],
   );
+  assert.deepEqual([...SHIRT_SIZES], ["S", "M", "L", "XL", "2XL", "3XL"]);
+  assert.equal(
+    sponsorCredit(),
+    "Sponsored by 1MORE24, WNB Lighting and Sound, Modern Litho, and C&S Employment Solutions",
+  );
+  assert.equal(sponsorCredit(["Alpha", "Beta", "Gamma Studio"]), "Sponsored by Alpha, Beta, and Gamma Studio");
+  assert.doesNotMatch(sponsorCredit(), /Hosted by/i);
+  assert.equal(TICKET_TIERS.find((tier) => tier.id === "ga")?.includes, "Entry at 5 PM.");
+  assert.match(TICKET_TIERS.find((tier) => tier.id === "ga-meet")?.includes || "", /Early entry at 4 PM and a meet & greet with #Hero after the show/);
+  assert.match(TICKET_TIERS.find((tier) => tier.id === "ga-shirt")?.includes || "", /SET APART event t-shirt/);
+  const beforeDoors = new Date("2027-01-09T21:30:00.000Z");
+  const earlyWindow = new Date("2027-01-09T22:30:00.000Z");
+  const generalOpen = new Date("2027-01-09T23:30:00.000Z");
+  assert.deepEqual(entryGate(["doors"], beforeDoors), { admit: false, label: "GA - 5 PM entry" });
+  assert.equal(entryGate(["early-admission", "meet-greet"], beforeDoors).admit, false);
+  assert.equal(entryGate(["doors"], earlyWindow).admit, false);
+  assert.equal(entryGate(["doors"], earlyWindow).label, "GA - 5 PM entry");
+  assert.equal(entryGate(["early-admission"], earlyWindow).admit, true);
+  assert.equal(entryGate(["doors"], generalOpen).admit, true);
+  assert.equal(entryGate(["doors"], new Date("2026-12-08T16:00:00.000Z")).admit, false);
 });
 
 test("check-in flags follow the tier perks and only show a shirt size when one was collected", () => {
   const general = ticketTier("ga");
-  const early = ticketTier("early-meet");
-  const shirt = ticketTier("shirt-meet");
-  assert.ok(general && early && shirt);
+  const meet = ticketTier("ga-meet");
+  const shirt = ticketTier("ga-shirt");
+  assert.ok(general && meet && shirt);
   assert.deepEqual(
-    checkinFlags(general.perks, "").map((flag) => flag.flag),
-    [],
+    checkinFlags(general.perks, "").map((flag) => ({ flag: flag.flag, detail: flag.detail || "" })),
+    [{ flag: "DOORS", detail: "5:00 PM CT" }],
   );
   assert.deepEqual(
-    checkinFlags(early.perks, "").map((flag) => flag.flag),
+    checkinFlags(meet.perks, "").map((flag) => ({ flag: flag.flag, detail: flag.detail || "" })),
+    [
+      { flag: "EARLY ADMISSION", detail: "4:00 PM CT" },
+      { flag: "MEET & GREET", detail: "After the show" },
+    ],
+  );
+  assert.equal(checkinFlags(meet.perks, "").some((flag) => flag.flag === "SHIRT"), false);
+  assert.deepEqual(
+    checkinFlags(["early-access", "meet-greet"], "").map((flag) => flag.flag),
     ["EARLY ACCESS", "MEET & GREET"],
   );
-  assert.equal(checkinFlags(early.perks, "").some((flag) => flag.flag === "SHIRT"), false);
-  assert.equal(checkinFlags(early.perks, "")[1]?.detail, "After the show");
   const shirtFlags = checkinFlags(shirt.perks, "XL");
   assert.deepEqual(
     shirtFlags.map((flag) => flag.flag),
-    ["MEET & GREET", "SHIRT"],
+    ["EARLY ADMISSION", "MEET & GREET", "SHIRT"],
   );
   assert.equal(shirtFlags.find((flag) => flag.flag === "SHIRT")?.size, "XL");
   assert.equal(shirtFlags.some((flag) => flag.flag === "EARLY ACCESS"), false);
 });
 
 test("shirt size is collected only when that tier config says so", () => {
-  const early = ticketTier("early-meet");
-  const shirt = ticketTier("shirt-meet");
-  assert.ok(early && shirt);
-  assert.deepEqual(shirtSizeForTier(early, "L"), { ok: true, size: "" });
+  const meet = ticketTier("ga-meet");
+  const shirt = ticketTier("ga-shirt");
+  assert.ok(meet && shirt);
+  assert.deepEqual(shirtSizeForTier(meet, "L"), { ok: true, size: "" });
   assert.equal(shirtSizeForTier(shirt, "").ok, false);
   assert.deepEqual(shirtSizeForTier(shirt, "M"), { ok: true, size: "M" });
+  assert.deepEqual(shirtSizeForTier(shirt, "3XL"), { ok: true, size: "3XL" });
+  assert.equal(shirtSizeForTier(shirt, "2X").ok, false);
   assert.deepEqual(shirtSizeForTier({ ...shirt, collectShirtSize: false, perks: [] }, "M"), { ok: true, size: "" });
   const parsed = parseTicketFields({
-    tierId: "early-meet",
+    tierId: "ga-meet",
     quantity: 2,
     shirtSize: "L",
     name: "Ada Fan",
@@ -99,6 +132,15 @@ test("shirt size is collected only when that tier config says so", () => {
   });
   assert.equal(parsed.ok, true);
   if (parsed.ok) assert.equal(parsed.value.shirtSize, "");
+  const sized = parseTicketFields({
+    tierId: "ga-shirt",
+    quantity: 1,
+    shirtSize: "2XL",
+    name: "Ada Fan",
+    email: "ada@example.com",
+  });
+  assert.equal(sized.ok, true);
+  if (sized.ok) assert.equal(sized.value.shirtSize, "2XL");
 });
 
 test("ticket codes normalize from a door URL", () => {
@@ -175,10 +217,69 @@ test("community sponsorship amount and business tier price come from config", ()
   assert.equal(parseDollarsToCents("1.234"), null);
 });
 
-test("capacity and live stripe key guards", () => {
+test("capacity, sales flag, tax, and live stripe key guards", () => {
   assert.equal(ticketCapacity({ TICKET_CAPACITY: "120" } as NodeJS.ProcessEnv), 120);
-  assert.equal(ticketCapacity({ TICKET_CAPACITY: "" } as NodeJS.ProcessEnv), null);
+  assert.equal(ticketCapacity({ TICKET_CAPACITY: "" } as NodeJS.ProcessEnv), 350);
+  assert.equal(ticketCapacity({} as NodeJS.ProcessEnv), 350);
+  assert.equal(ticketCapacity({ TICKET_CAPACITY: "350" } as NodeJS.ProcessEnv), 350);
+  assert.equal(ticketCapacity({ TICKET_CAPACITY: "500" } as NodeJS.ProcessEnv), 350);
   assert.equal(ticketCapacity({ TICKET_CAPACITY: "12.5" } as NodeJS.ProcessEnv), null);
+  assert.equal(ticketsOnSale({} as NodeJS.ProcessEnv), false);
+  assert.equal(ticketsOnSale({ TICKETS_ON_SALE: "", VERCEL_ENV: "production" } as NodeJS.ProcessEnv), false);
+  assert.equal(ticketsOnSale({ TICKETS_ON_SALE: "1", VERCEL_ENV: "production" } as NodeJS.ProcessEnv), true);
+  assert.equal(ticketsOnSale({ TICKETS_ON_SALE: "yes" } as NodeJS.ProcessEnv), true);
+  assert.equal(ticketsOnSale({ TICKETS_ON_SALE: "off" } as NodeJS.ProcessEnv), false);
+  assert.equal(ticketTaxMode({} as NodeJS.ProcessEnv), "added");
+  assert.equal(ticketTaxMode({ TICKET_TAX_MODE: "included" } as NodeJS.ProcessEnv), "included");
+  assert.equal(addedSalesTaxCents(1500), 144);
+  assert.equal(addedSalesTaxCents(2500), 241);
+  assert.equal(addedSalesTaxCents(5000), 481);
+  assert.equal(addedSalesTaxCents(3000), 289);
+  assert.equal(includedSalesTaxCents(1500), 132);
+  const added = priceTicketOrder(1500, 2, "added");
+  assert.equal(added.subtotalCents, 3000);
+  assert.equal(added.taxCents, 289);
+  assert.equal(added.totalCents, 3289);
+  const included = priceTicketOrder(5000, 1, "included");
+  assert.equal(included.totalCents, 5000);
+  assert.equal(included.taxCents, 439);
+  const mixed = priceSubtotal(14000, "added");
+  assert.equal(mixed.subtotalCents, 14000);
+  assert.equal(mixed.taxCents, 1348);
+  assert.equal(mixed.totalCents, 15348);
+  const cart = parseTicketCart({
+    name: "Ada Fan",
+    email: "ada@example.com",
+    items: [
+      { tierId: "ga", quantity: 1, shirtSizes: [] },
+      { tierId: "ga-meet", quantity: 1, shirtSizes: [] },
+      { tierId: "ga-shirt", quantity: 2, shirtSizes: ["M", "2XL"] },
+    ],
+  });
+  assert.equal(cart.ok, true);
+  if (cart.ok) {
+    assert.deepEqual(
+      cart.value.seats.map((seat) => ({ tier: seat.tier.id, size: seat.shirtSize })),
+      [
+        { tier: "ga", size: "" },
+        { tier: "ga-meet", size: "" },
+        { tier: "ga-shirt", size: "M" },
+        { tier: "ga-shirt", size: "2XL" },
+      ],
+    );
+  }
+  assert.equal(
+    parseTicketCart({
+      name: "Ada Fan",
+      email: "ada@example.com",
+      items: [{ tierId: "ga-shirt", quantity: 2, shirtSizes: ["M"] }],
+    }).ok,
+    false,
+  );
+  assert.equal(isCheckoutSessionId("cs_test_b0odOsHv3Q7AH6yeSgmkbGkP5b0gRoTS"), true);
+  assert.equal(isCheckoutSessionId("cs_live_abc123"), true);
+  assert.equal(isCheckoutSessionId("pi_test_abc"), false);
+  assert.equal(isCheckoutSessionId("cs_test_abc/../x"), false);
   assert.equal(showStripeSecret({ STRIPE_SECRET_KEY: "sk_test_123", VERCEL_ENV: "preview" } as NodeJS.ProcessEnv), "sk_test_123");
   assert.equal(showStripeSecret({ STRIPE_SECRET_KEY: "sk_live_123", VERCEL_ENV: "preview" } as NodeJS.ProcessEnv), null);
   assert.equal(showStripeSecret({ STRIPE_SECRET_KEY: "sk_live_123", VERCEL_ENV: "production" } as NodeJS.ProcessEnv), "sk_live_123");
@@ -202,6 +303,7 @@ test("emails and csv say sponsorship and name the perks", () => {
     quantity: 1,
     unitAmountCents: 2500,
     amountCents: 2500,
+    taxCents: 0,
     shirtSize: "",
     phone: "",
     businessName: "",
@@ -233,9 +335,82 @@ test("emails and csv say sponsorship and name the perks", () => {
   assert.match(email.text, /SA-ABCD-EFGH-JKLM-NPQR/);
   assert.match(email.text, /5–9 PM CT/);
   assert.match(email.text, /Eldon Community Center, 309 E 2nd St, Eldon, MO 65026/);
-  assert.doesNotMatch(email.text, /Location TBA|Nicky/i);
+  assert.match(email.text, /#Hero/);
+  assert.match(email.text, /OTG Zico/);
+  assert.doesNotMatch(email.text, /Nicky|Gracious|Location TBA/i);
   assert.doesNotMatch(email.text, /Building Community Bridges|Solid Rock/);
   assert.doesNotMatch(email.text, /shirt/i);
+  const shirtOrder: ShowOrder = {
+    ...order,
+    tierId: "ga-shirt",
+    tierName: "GA + Meet & Greet + event t-shirt",
+    perks: "early-admission,meet-greet,shirt",
+    unitAmountCents: 5000,
+    amountCents: 5481,
+    taxCents: 481,
+    shirtSize: "2XL",
+    tickets: [
+      {
+        ...order.tickets[0],
+        tierId: "ga-shirt",
+        tierName: "GA + Meet & Greet + event t-shirt",
+        perks: "early-admission,meet-greet,shirt",
+        shirtSize: "2XL",
+      },
+    ],
+  };
+  const shirtMail = ticketEmail(shirtOrder, shirtOrder.tickets);
+  assert.match(shirtMail.text, /Entry: 4:00 PM CT early admission/);
+  assert.match(shirtMail.text, /Sponsored by 1MORE24, WNB Lighting and Sound, Modern Litho, and C&S Employment Solutions/);
+  assert.doesNotMatch(shirtMail.text, /Hosted by/i);
+  assert.match(shirtMail.text, /Shirt size: 2XL/);
+  const generalMail = ticketEmail(
+    { ...order, tierId: "ga", tierName: "General Admission", perks: "doors", shirtSize: "", taxCents: 0, amountCents: 1500, unitAmountCents: 1500, tickets: [] },
+    [],
+  );
+  assert.match(generalMail.text, /Entry: 5:00 PM CT general admission/);
+  assert.doesNotMatch(generalMail.text, /Entry: 4:00 PM CT early admission/);
+  assert.match(shirtMail.text, /Eldon, MO sales tax \(9\.625%\)/);
+  assert.match(shirtMail.text, /\$4\.81/);
+  assert.match(shirtMail.text, /\$54\.81/);
+  const mixedOrder: ShowOrder = {
+    ...order,
+    id: 42,
+    tierId: "mixed",
+    tierName: "General Admission · GA + Meet & Greet with #Hero · GA + Meet & Greet + event t-shirt",
+    perks: "",
+    quantity: 4,
+    unitAmountCents: 0,
+    amountCents: 15348,
+    taxCents: 1348,
+    shirtSize: "",
+    tickets: [
+      { code: "SA-AAAA-BBBB-CCCC-DDDD", tierId: "ga", tierName: "General Admission", perks: "doors", shirtSize: "", redeemedAt: null },
+      { code: "SA-EEEE-FFFF-GGGG-HHHH", tierId: "ga-meet", tierName: "GA + Meet & Greet with #Hero", perks: "early-admission,meet-greet", shirtSize: "", redeemedAt: null },
+      { code: "SA-JJJJ-KKKK-LLLL-MMMM", tierId: "ga-shirt", tierName: "GA + Meet & Greet + event t-shirt", perks: "early-admission,meet-greet,shirt", shirtSize: "M", redeemedAt: null },
+      { code: "SA-NNNN-PPPP-QQQQ-RRRR", tierId: "ga-shirt", tierName: "GA + Meet & Greet + event t-shirt", perks: "early-admission,meet-greet,shirt", shirtSize: "2XL", redeemedAt: null },
+    ],
+  };
+  const mixedMail = ticketEmail(mixedOrder, mixedOrder.tickets);
+  assert.match(mixedMail.text, /Ticket 1 of 4/);
+  assert.match(mixedMail.text, /Ticket 4 of 4/);
+  assert.match(mixedMail.text, /Entry: 5:00 PM CT general admission/);
+  assert.match(mixedMail.text, /Entry: 4:00 PM CT early admission/);
+  assert.match(mixedMail.text, /Shirt size: M/);
+  assert.match(mixedMail.text, /Shirt size: 2XL/);
+  assert.match(mixedMail.text, /Subtotal: \$140\.00/);
+  assert.match(mixedMail.text, /\$13\.48/);
+  assert.match(mixedMail.text, /Total: \$153\.48/);
+  assert.equal(mixedMail.html.match(/cid:ticket-qr-/g)?.length, 4);
+  const mixedCsv = showOrdersToCsv([mixedOrder]);
+  assert.equal(mixedCsv.split("\r\n").filter((line) => line.startsWith("42,")).length, 4);
+  assert.match(mixedCsv, /42,Ada Fan/);
+  assert.match(shirtMail.html, /Shirt size: 2XL/);
+  assert.doesNotMatch(`${shirtMail.subject}\n${shirtMail.text}\n${shirtMail.html}`, /donat|deductible/i);
+  const shirtCsv = showOrdersToCsv([shirtOrder]);
+  assert.match(shirtCsv, /2XL/);
+  assert.match(shirtCsv, /\$4\.81/);
+  assert.match(shirtCsv, /Sales tax/);
   assert.doesNotMatch(`${email.subject}\n${email.text}\n${email.html}`, /donat|deductible/i);
   const sponsor = { ...order, kind: "sponsorship" as const, sponsorType: "community" as const, tierName: "Community Sponsor", perks: "", tickets: [] };
   const receipt = sponsorshipReceiptEmail(sponsor);
@@ -310,13 +485,16 @@ test("public routes include the show page and omit check-in", () => {
   assert.doesNotMatch(robots, /set-apart/);
 });
 
-test("public show page collects sponsorships and volunteers without selling tickets", () => {
+test("public show page lists tickets and keeps sponsorships and volunteers", () => {
   const page = fs.readFileSync(path.join(root, "src/app/set-apart/page.tsx"), "utf8");
   const tour = fs.readFileSync(path.join(root, "src/app/tour/page.tsx"), "utf8");
   const config = fs.readFileSync(path.join(root, "src/lib/show-config.ts"), "utf8");
+  const tickets = fs.readFileSync(path.join(root, "src/components/show/TicketPurchase.tsx"), "utf8");
+  const checkout = fs.readFileSync(path.join(root, "src/app/api/show/tickets/checkout/route.ts"), "utf8");
+  const success = fs.readFileSync(path.join(root, "src/app/tickets/success/page.tsx"), "utf8");
   const nav = fs.readFileSync(path.join(root, "src/lib/constants.ts"), "utf8");
   const redirect = fs.readFileSync(path.join(root, "next.config.ts"), "utf8");
-  const publicCopy = `${page}\n${tour}`;
+  const publicCopy = `${page}\n${tour}\n${tickets}\n${config}`;
   assert.deepEqual(
     BUSINESS_SPONSOR_TIERS.map((tier) => ({ name: tier.name, priceCents: tier.priceCents, slots: tier.slots })),
     [
@@ -337,21 +515,51 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.match(forms, /tier\.slots/);
   assert.match(page, /SponsorshipForms/);
   assert.match(page, /VolunteerForm/);
-  assert.doesNotMatch(page, /TicketPurchase/);
-  assert.match(page, /SHOW\.location/);
+  assert.match(page, /TicketPurchase/);
+  assert.match(page, /Get Tickets/);
+  assert.match(page, /id="tickets"/);
+  assert.match(page, /SHOW\.venue/);
+  assert.match(page, /SHOW\.address/);
   assert.match(page, /SHOW\.timeLabel/);
   assert.match(page, /SHOW\.headliner/);
   assert.match(page, /SHOW\.withLine/);
   assert.match(tour, /SHOW\.location/);
+  assert.match(tour, /set-apart#tickets/);
+  assert.match(tickets, /Tickets on sale soon/);
+  assert.match(tickets, /Fewer /);
+  assert.match(tickets, /Sales tax is added at checkout/);
+  assert.match(tickets, /SHIRT_SIZES/);
+  assert.match(checkout, /ticketEntryCopy/);
+  assert.match(checkout, /ticketsOnSale\(\)/);
+  assert.match(checkout, /ELDON_SALES_TAX_LABEL/);
+  assert.match(checkout, /Tickets are not on sale yet/);
+  assert.match(success, /confirmCheckoutSession/);
+  assert.match(success, /Shirt size/);
   assert.match(config, /location: "Eldon Community Center, 309 E 2nd St, Eldon, MO 65026"/);
   assert.match(config, /dateLabel: "Saturday, January 9, 2027"/);
   assert.match(config, /timeLabel: "5–9 PM CT"/);
   assert.match(config, /headliner: "#Hero"/);
   assert.match(config, /withLine: "OTG Zico · Worship by Aubrey"/);
+  assert.match(config, /1MORE24 & WNB Lighting and Sound/);
   assert.match(config, /saleLine: "Tickets go on sale Friday, December 11 at 12 PM CT."/);
   assert.match(page, /SHOW\.saleLine/);
   assert.match(tour, /SHOW\.saleLine/);
   assert.doesNotMatch(config, /Nicky|Gracious|Location TBA/i);
+  assert.doesNotMatch(page, /sponsorCredit\(|SHOW_SPONSORS/);
+  assert.match(page, /Sales tax is added at checkout/);
+  assert.doesNotMatch(page, /room holds|tickets left/i);
+  assert.match(tickets, /tier\.includes/);
+  assert.match(tickets, /Checkout/);
+  assert.match(tickets, /Shirt \{index \+ 1\} size/);
+  assert.doesNotMatch(tickets, /tickets left|room holds/i);
+  assert.match(page, /DOORS_LINE/);
+  assert.match(config, /Sponsored by \$\{names\[0\]\}/);
+  assert.match(config, /"1MORE24"/);
+  assert.match(config, /Early entry 4 PM/);
+  assert.match(config, /Doors 5 PM/);
+  assert.match(config, /Doors: 4 PM early admission \(\$25 & \$50 tickets\)/);
+  assert.doesNotMatch(publicCopy, /Hosted by/i);
+  assert.doesNotMatch(publicCopy, /Nicky|Gracious|#HERO|Location TBA/);
   for (const file of walk(path.join(root, "src"))) {
     assert.equal(/nicky/i.test(fs.readFileSync(file, "utf8")), false, file);
   }
@@ -367,7 +575,7 @@ test("public show page collects sponsorships and volunteers without selling tick
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-story.png")), false);
   assert.equal(fs.existsSync(path.join(root, "public/show/set-apart-flyer.png")), false);
   assert.doesNotMatch(publicCopy, /Building Community Bridges|Solid Rock/);
-  assert.doesNotMatch(publicCopy, /\$15|\$25|\$50|General Admission|Ticket \+|on sale soon|Get Tickets|TicketPurchase/);
+  assert.match(publicCopy, /General Admission/);
   assert.doesNotMatch(page, /\bhis\b/i);
   assert.doesNotMatch(config, /Building Community Bridges|Solid Rock/);
   const home = fs.readFileSync(path.join(root, "src/app/page.tsx"), "utf8");

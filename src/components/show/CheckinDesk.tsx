@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { redeemCheckin } from "@/app/checkin/actions";
+import { lookupCheckin, redeemCheckin } from "@/app/checkin/actions";
 import { parseTicketCode } from "@/lib/show-codes";
-import type { RedeemResult } from "@/lib/show-types";
+import type { DoorLookup, RedeemResult } from "@/lib/show-types";
 
 const inflightRedeems = new Map<string, Promise<RedeemResult>>();
 
@@ -22,6 +22,8 @@ type Detector = {
 export default function CheckinDesk({ initialCode }: { initialCode: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [manual, setManual] = useState("");
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [matches, setMatches] = useState<DoorLookup[]>([]);
   const [result, setResult] = useState<RedeemResult | null>(null);
   const [error, setError] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -115,26 +117,76 @@ export default function CheckinDesk({ initialCode }: { initialCode: string }) {
     }
   }
 
+  async function runLookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    try {
+      const found = await lookupCheckin(lookupQuery);
+      if (found === "locked") {
+        setResult({ status: "locked" });
+        return;
+      }
+      setMatches(found);
+      if (found.length === 0) setError("No paid ticket matches that name or email.");
+    } catch {
+      setError("Could not look that up.");
+    }
+  }
+
+  async function admit(code: string) {
+    setError("");
+    try {
+      const next = await redeemCheckin(code);
+      setResult(next);
+      if (next.status === "valid" || next.status === "used" || next.status === "early") {
+        setMatches((current) => current.map((item) => (item.code === code ? { ...item, used: next.status === "used" || next.status === "valid" } : item)));
+      }
+    } catch {
+      setError("Could not check that code.");
+    }
+  }
+
+  const headline =
+    result && result.status !== "locked" && result.status !== "not_found"
+      ? result.status === "used"
+        ? "ALREADY USED"
+        : result.status === "early"
+          ? result.entryLabel
+          : "VALID"
+      : result?.status === "not_found"
+        ? "NOT FOUND"
+        : "";
+
   return (
     <div className="space-y-6 pb-28">
       {result && result.status !== "locked" && (
         <section
           data-checkin-status={result.status}
           className={`border-4 p-5 ${
-            result.status === "valid" ? "border-white" : result.status === "used" ? "border-hero-accent" : "border-hero-gray"
+            result.status === "valid" ? "border-white" : result.status === "early" ? "border-[#e10600]" : result.status === "used" ? "border-hero-accent" : "border-hero-gray"
           }`}
         >
           <p
-            className={`font-display text-6xl leading-none sm:text-7xl ${
-              result.status === "used" ? "text-hero-accent" : "text-white"
+            className={`font-display text-5xl leading-none sm:text-6xl ${
+              result.status === "used" || result.status === "early" ? "text-hero-accent" : "text-white"
             }`}
           >
-            {result.status === "valid" ? "VALID" : result.status === "used" ? "ALREADY USED" : "NOT FOUND"}
+            {headline}
           </p>
-          {(result.status === "valid" || result.status === "used") && (
+          {(result.status === "valid" || result.status === "used" || result.status === "early") && (
             <>
-              <p className="mt-4 text-xl font-bold uppercase tracking-wide">{result.tierName}</p>
-              {result.status === "used" && <p className="mt-2 text-2xl font-black">{result.redeemedLabel}</p>}
+              <p className="mt-4 text-2xl font-black">{result.buyerName}</p>
+              <p className="mt-2 text-xl font-bold uppercase tracking-wide">{result.tierName}</p>
+              {result.status !== "early" && (
+                <p className="mt-3 text-2xl font-black uppercase" data-entry={result.entryLabel}>
+                  {result.entryLabel}
+                </p>
+              )}
+              {result.status === "early" && (
+                <p className="mt-3 text-lg font-bold">Not admitted yet. Hold this ticket until its entry time.</p>
+              )}
+              {result.shirtSize && <p className="mt-3 text-3xl font-black">Shirt {result.shirtSize}</p>}
+              {result.status === "used" && <p className="mt-2 text-xl font-black">{result.redeemedLabel}</p>}
               <div className="mt-5 space-y-3">
                 {result.flags.map((flag) => (
                   <div key={flag.id} data-flag={flag.flag} className="border-4 border-white bg-white px-4 py-4 text-black">
@@ -181,6 +233,37 @@ export default function CheckinDesk({ initialCode }: { initialCode: string }) {
           Check code
         </button>
       </form>
+      <form onSubmit={runLookup} className="space-y-3 border-t border-hero-gray pt-6">
+        <label className="block text-sm">
+          <span className="section-label mb-2 block">No QR? Look up name or email</span>
+          <input
+            className="input-field"
+            value={lookupQuery}
+            onChange={(event) => setLookupQuery(event.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        <button type="submit" className="btn-ghost w-full">
+          Find ticket
+        </button>
+      </form>
+      {matches.length > 0 && (
+        <ul className="space-y-3">
+          {matches.map((item) => (
+            <li key={item.code} className="border border-white p-4">
+              <p className="text-xl font-black">{item.buyerName}</p>
+              <p className="text-sm text-hero-muted">{item.buyerEmail}</p>
+              <p className="mt-2 font-bold uppercase">{item.tierName}</p>
+              <p className="mt-1 text-lg font-black uppercase">{item.entryLabel}</p>
+              {item.shirtSize && <p className="mt-1 text-lg font-black">Shirt {item.shirtSize}</p>}
+              <p className="mt-1 text-sm">{item.used ? "Already used" : "Not used yet"}</p>
+              <button type="button" className="btn-primary mt-3 w-full" onClick={() => void admit(item.code)}>
+                Check in
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

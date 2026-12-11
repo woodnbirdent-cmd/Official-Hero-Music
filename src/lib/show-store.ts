@@ -3,15 +3,15 @@ import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "@/lib/auth";
 import { checkinFlags, formatChicagoTime, formatTicketBody, parsePerkIds, parseTicketCode, ticketCodeAlphabet } from "@/lib/show-codes";
-import { TICKET_HOLD_MINUTES, TICKET_MAX_QUANTITY, perkStorage, ticketCapacity } from "@/lib/show-config";
-import type { LogoDelivery, RedeemResult, ShowKind, ShowOrder, ShowStatus, ShowTicket, SponsorType, TicketAvailability } from "@/lib/show-types";
+import { TICKET_HOLD_MINUTES, TICKET_MAX_QUANTITY, entryGate, perkStorage, ticketCapacity, ticketsOnSale } from "@/lib/show-config";
+import type { DoorLookup, LogoDelivery, RedeemResult, ShowKind, ShowOrder, ShowStatus, ShowTicket, SponsorType, TicketAvailability } from "@/lib/show-types";
 
 const SHOW_LOCK_KEY = 20270109;
 
 const ORDER_FIELDS = `
   id, kind, sponsor_type, status, stripe_session_id, stripe_payment_intent_id,
   buyer_name, buyer_email, tier_id, tier_name, perks, quantity, unit_amount_cents,
-  amount_cents, shirt_size, phone, business_name, logo_delivery, logo_filename,
+  amount_cents, tax_cents, shirt_size, ticket_seats, phone, business_name, logo_delivery, logo_filename,
   availability, role_interest, notes,
   site_origin, buyer_email_sent_at, owner_notified_at, created_at, expires_at, paid_at
 `;
@@ -46,7 +46,9 @@ type OrderRow = {
   quantity: number;
   unit_amount_cents: number;
   amount_cents: number;
+  tax_cents: number;
   shirt_size: string;
+  ticket_seats: string;
   phone: string;
   business_name: string;
   logo_delivery: string;
@@ -109,7 +111,9 @@ async function applyShowTables(pool: Pool): Promise<void> {
        quantity integer NOT NULL DEFAULT 1,
        unit_amount_cents integer NOT NULL DEFAULT 0,
        amount_cents integer NOT NULL DEFAULT 0,
+       tax_cents integer NOT NULL DEFAULT 0,
        shirt_size text NOT NULL DEFAULT '',
+       ticket_seats text NOT NULL DEFAULT '',
        phone text NOT NULL DEFAULT '',
        business_name text NOT NULL DEFAULT '',
        logo_delivery text NOT NULL DEFAULT '',
@@ -126,6 +130,8 @@ async function applyShowTables(pool: Pool): Promise<void> {
        notes text NOT NULL DEFAULT ''
      )`,
   );
+  await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS tax_cents integer NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS ticket_seats text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS availability text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS role_interest text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE show_orders ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT ''`);
@@ -144,6 +150,19 @@ async function applyShowTables(pool: Pool): Promise<void> {
   );
   await pool.query(
     `CREATE INDEX IF NOT EXISTS show_orders_capacity_idx ON show_orders (kind, status, expires_at)`,
+  );
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS show_rate_limits (
+       scope text NOT NULL,
+       key text NOT NULL,
+       window_start timestamptz NOT NULL,
+       expires_at timestamptz NOT NULL,
+       count integer NOT NULL,
+       PRIMARY KEY (scope, key)
+     )`,
+  );
+  await pool.query(
+    `CREATE INDEX IF NOT EXISTS show_rate_limits_expires_idx ON show_rate_limits (expires_at)`,
   );
 }
 
@@ -208,6 +227,7 @@ function mapOrder(row: OrderRow, tickets: ShowTicket[]): ShowOrder {
     quantity: row.quantity,
     unitAmountCents: row.unit_amount_cents,
     amountCents: row.amount_cents,
+    taxCents: row.tax_cents || 0,
     shirtSize: row.shirt_size || "",
     phone: row.phone || "",
     businessName: row.business_name || "",
@@ -257,6 +277,9 @@ async function ticketsForOrders(pool: Pool, orderIds: number[]): Promise<Map<num
 
 export async function ticketAvailability(pool?: Pool): Promise<TicketAvailability> {
   const capacity = ticketCapacity();
+  if (!ticketsOnSale()) {
+    return { state: "soon", capacity, remaining: null, paid: 0, held: 0 };
+  }
   const db = pool ?? getPool();
   if (!db) return { state: "unavailable", capacity, remaining: null, paid: 0, held: 0 };
   if (capacity == null) return { state: "closed", capacity: null, remaining: null, paid: 0, held: 0 };
@@ -282,6 +305,13 @@ export async function ticketAvailability(pool?: Pool): Promise<TicketAvailabilit
   }
 }
 
+export type SeatPlan = {
+  tierId: string;
+  tierName: string;
+  perks: string;
+  shirtSize: string;
+};
+
 export type NewTicketOrder = {
   tierId: string;
   tierName: string;
@@ -292,7 +322,50 @@ export type NewTicketOrder = {
   buyerName: string;
   buyerEmail: string;
   siteOrigin: string;
+  taxCents?: number;
+  chargeCents?: number;
+  seats?: SeatPlan[];
 };
+
+export function seatPlansFor(row: {
+  ticket_seats?: string;
+  quantity: number;
+  tier_id: string;
+  tier_name: string;
+  perks: string;
+  shirt_size: string;
+}): SeatPlan[] {
+  const fallback = (): SeatPlan[] =>
+    Array.from({ length: row.quantity }, () => ({
+      tierId: row.tier_id,
+      tierName: row.tier_name,
+      perks: row.perks || "",
+      shirtSize: row.shirt_size || "",
+    }));
+  const raw = row.ticket_seats?.trim() || "";
+  if (!raw) return fallback();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length !== row.quantity) return fallback();
+    const seats: SeatPlan[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") return fallback();
+      const record = item as Record<string, unknown>;
+      if (typeof record.tierId !== "string" || typeof record.tierName !== "string" || typeof record.perks !== "string") {
+        return fallback();
+      }
+      seats.push({
+        tierId: record.tierId,
+        tierName: record.tierName,
+        perks: record.perks,
+        shirtSize: typeof record.shirtSize === "string" ? record.shirtSize : "",
+      });
+    }
+    return seats;
+  } catch {
+    return fallback();
+  }
+}
 
 export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Promise<{ id: number; expiresAt: Date }> {
   const db = resolvePool(pool);
@@ -328,13 +401,16 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
       }
       throw new ShowError("remaining", `Only ${left} ${left === 1 ? "ticket is" : "tickets are"} left.`);
     }
+    const taxCents = input.taxCents ?? 0;
+    const chargeCents = input.chargeCents ?? input.unitAmountCents * input.quantity;
+    const seats = input.seats && input.seats.length === input.quantity ? input.seats : [];
     const inserted = await client.query<{ id: number }>(
       `INSERT INTO show_orders (
          kind, sponsor_type, status, buyer_name, buyer_email, tier_id, tier_name, perks,
-         quantity, unit_amount_cents, amount_cents, shirt_size, site_origin, expires_at
+         quantity, unit_amount_cents, amount_cents, tax_cents, shirt_size, ticket_seats, site_origin, expires_at
        ) VALUES (
          'ticket', '', 'pending', $1, $2, $3, $4, $5,
-         $6, $7, $8, $9, $10, $11
+         $6, $7, $8, $9, $10, $11, $12, $13
        ) RETURNING id`,
       [
         input.buyerName,
@@ -344,8 +420,10 @@ export async function reserveTicketOrder(input: NewTicketOrder, pool?: Pool): Pr
         perkStorage(input.perks),
         input.quantity,
         input.unitAmountCents,
-        input.unitAmountCents * input.quantity,
+        chargeCents,
+        taxCents,
         input.shirtSize,
+        seats.length ? JSON.stringify(seats) : "",
         input.siteOrigin,
         expiresAt,
       ],
@@ -562,20 +640,27 @@ export async function markPaidFromCheckout(input: PaidCheckout, pool?: Pool): Pr
     );
     const issued = existing.rows.map(mapTicket);
     if (paid.kind === "ticket") {
+      const plans = seatPlansFor(paid);
+      let planIndex = issued.length;
       let attempts = 0;
-      while (issued.length < paid.quantity && attempts < paid.quantity + 5) {
+      while (planIndex < plans.length && attempts < plans.length + 5) {
         attempts += 1;
+        const plan = plans[planIndex];
+        if (!plan) break;
         const code = newTicketCode();
         const inserted = await client.query<TicketRow>(
           `INSERT INTO show_tickets (order_id, code, tier_id, tier_name, perks, shirt_size)
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (code) DO NOTHING
            RETURNING order_id, code, tier_id, tier_name, perks, shirt_size, redeemed_at`,
-          [paid.id, code, paid.tier_id, paid.tier_name, paid.perks, paid.shirt_size],
+          [paid.id, code, plan.tierId, plan.tierName, plan.perks, plan.shirtSize],
         );
-        if (inserted.rows[0]) issued.push(mapTicket(inserted.rows[0]));
+        if (inserted.rows[0]) {
+          issued.push(mapTicket(inserted.rows[0]));
+          planIndex += 1;
+        }
       }
-      if (issued.length < paid.quantity) throw new ShowError("conflict", "Could not issue tickets.");
+      if (issued.length < plans.length) throw new ShowError("conflict", "Could not issue tickets.");
     }
     return mapOrder(paid, issued);
   });
@@ -629,7 +714,27 @@ export async function stampOwnerEmail(orderId: number, pool?: Pool): Promise<voi
   );
 }
 
-export async function redeemTicket(rawCode: string, pool?: Pool): Promise<RedeemResult> {
+type DoorTicketRow = TicketRow & { buyer_name: string; order_status: string };
+
+function doorResult(
+  row: DoorTicketRow,
+  status: "valid" | "used" | "early",
+): RedeemResult {
+  const perks = parsePerkIds(row.perks || "");
+  const redeemedAt = row.redeemed_at ? new Date(row.redeemed_at) : null;
+  return {
+    status,
+    buyerName: row.buyer_name || "",
+    tierName: row.tier_name,
+    shirtSize: row.shirt_size || "",
+    entryLabel: entryGate(perks).label,
+    flags: checkinFlags(perks, row.shirt_size || ""),
+    redeemedAt: redeemedAt ? redeemedAt.toISOString() : "",
+    redeemedLabel: redeemedAt ? formatChicagoTime(redeemedAt) : "",
+  };
+}
+
+export async function redeemTicket(rawCode: string, pool?: Pool, now = new Date()): Promise<RedeemResult> {
   const code = parseTicketCode(rawCode);
   if (!code) return { status: "not_found" };
   const db = resolvePool(pool);
@@ -637,33 +742,40 @@ export async function redeemTicket(rawCode: string, pool?: Pool): Promise<Redeem
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    const updated = await client.query<TicketRow>(
-      `UPDATE show_tickets
-       SET redeemed_at = NOW()
-       WHERE code = $1 AND redeemed_at IS NULL
-       RETURNING order_id, code, tier_id, tier_name, perks, shirt_size, redeemed_at`,
+    const found = await client.query<DoorTicketRow>(
+      `SELECT t.order_id, t.code, t.tier_id, t.tier_name, t.perks, t.shirt_size, t.redeemed_at,
+              o.buyer_name, o.status AS order_status
+       FROM show_tickets t
+       JOIN show_orders o ON o.id = t.order_id
+       WHERE t.code = $1
+       FOR UPDATE OF t`,
       [code],
     );
-    const row =
-      updated.rows[0] ??
-      (
-        await client.query<TicketRow>(
-          `SELECT order_id, code, tier_id, tier_name, perks, shirt_size, redeemed_at
-           FROM show_tickets WHERE code = $1`,
-          [code],
-        )
-      ).rows[0];
+    const row = found.rows[0];
+    if (!row || row.order_status !== "paid") {
+      await client.query("COMMIT");
+      return { status: "not_found" };
+    }
+    if (row.redeemed_at) {
+      await client.query("COMMIT");
+      return doorResult(row, "used");
+    }
+    const gate = entryGate(parsePerkIds(row.perks || ""), now);
+    if (!gate.admit) {
+      await client.query("COMMIT");
+      return doorResult(row, "early");
+    }
+    const updated = await client.query<TicketRow>(
+      `UPDATE show_tickets
+       SET redeemed_at = $2
+       WHERE code = $1 AND redeemed_at IS NULL
+       RETURNING order_id, code, tier_id, tier_name, perks, shirt_size, redeemed_at`,
+      [code, now],
+    );
     await client.query("COMMIT");
-    if (!row?.redeemed_at) return { status: "not_found" };
-    const redeemedAt = new Date(row.redeemed_at);
-    return {
-      status: updated.rows[0] ? "valid" : "used",
-      tierName: row.tier_name,
-      shirtSize: row.shirt_size || "",
-      flags: checkinFlags(parsePerkIds(row.perks || ""), row.shirt_size || ""),
-      redeemedAt: redeemedAt.toISOString(),
-      redeemedLabel: formatChicagoTime(redeemedAt),
-    };
+    const admitted = updated.rows[0];
+    if (!admitted) return doorResult({ ...row, redeemed_at: row.redeemed_at }, "used");
+    return doorResult({ ...admitted, buyer_name: row.buyer_name, order_status: row.order_status }, "valid");
   } catch (error) {
     try {
       await client.query("ROLLBACK");
@@ -674,4 +786,39 @@ export async function redeemTicket(rawCode: string, pool?: Pool): Promise<Redeem
   } finally {
     client.release();
   }
+}
+
+export async function lookupDoorTickets(query: string, pool?: Pool): Promise<DoorLookup[]> {
+  const cleaned = query.trim().replace(/\s+/g, " ");
+  if (cleaned.length < 2 || cleaned.length > 200) return [];
+  const needle = `%${cleaned.replace(/[\\%_]/g, "")}%`;
+  const db = resolvePool(pool);
+  await ensureShowTables(db);
+  const result = await db.query<{
+    code: string;
+    buyer_name: string;
+    buyer_email: string;
+    tier_name: string;
+    shirt_size: string;
+    perks: string;
+    redeemed_at: Date | null;
+  }>(
+    `SELECT t.code, o.buyer_name, o.buyer_email, t.tier_name, t.shirt_size, t.perks, t.redeemed_at
+     FROM show_tickets t
+     JOIN show_orders o ON o.id = t.order_id
+     WHERE o.kind = 'ticket' AND o.status = 'paid'
+       AND (o.buyer_name ILIKE $1 OR o.buyer_email ILIKE $1)
+     ORDER BY o.buyer_name, t.id
+     LIMIT 15`,
+    [needle],
+  );
+  return result.rows.map((row) => ({
+    code: row.code,
+    buyerName: row.buyer_name,
+    buyerEmail: row.buyer_email,
+    tierName: row.tier_name,
+    shirtSize: row.shirt_size || "",
+    entryLabel: entryGate(parsePerkIds(row.perks || "")).label,
+    used: Boolean(row.redeemed_at),
+  }));
 }

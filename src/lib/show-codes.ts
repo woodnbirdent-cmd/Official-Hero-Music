@@ -1,7 +1,7 @@
 import { TICKET_PERKS, type TicketPerkId } from "./show-config";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const FLAG_ORDER = ["early-access", "meet-greet", "shirt"];
+const FLAG_ORDER = ["early-admission", "doors", "early-access", "meet-greet", "shirt"];
 
 export type CheckinFlag = {
   id: string;
