@@ -4,6 +4,7 @@ import { describePerks } from "@/lib/show-codes";
 import { SHOW, TICKET_TIERS, formatDollars, perkStorage, ticketEntryCopy, ticketsOnSale } from "@/lib/show-config";
 import { requestIsSameOrigin, siteOriginFromRequest } from "@/lib/show-http";
 import { parseTicketCart } from "@/lib/show-input";
+import { TICKET_CHECKOUT_LIMIT_MESSAGE, TICKET_CHECKOUT_RULES, enforceShowRateLimit } from "@/lib/show-rate-limit";
 import { showStripeSecret } from "@/lib/show-stripe";
 import { ELDON_SALES_TAX_LABEL, priceSubtotal, ticketTaxMode } from "@/lib/show-tax";
 import {
@@ -23,6 +24,12 @@ export async function POST(request: Request) {
   if (!ticketsOnSale()) {
     return NextResponse.json({ error: "Tickets are not on sale yet." }, { status: 403 });
   }
+  const limited = await enforceShowRateLimit({
+    headerList: request.headers,
+    rules: TICKET_CHECKOUT_RULES,
+    message: TICKET_CHECKOUT_LIMIT_MESSAGE,
+  });
+  if (limited) return limited;
   let body: unknown;
   try {
     body = await request.json();

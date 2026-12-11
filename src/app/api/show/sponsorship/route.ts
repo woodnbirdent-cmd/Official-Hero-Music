@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { SHOW, TICKET_HOLD_MINUTES } from "@/lib/show-config";
 import { requestIsSameOrigin, siteOriginFromRequest } from "@/lib/show-http";
 import { parseSponsorshipFields } from "@/lib/show-input";
+import { SHOW_FORM_LIMIT_MESSAGE, SPONSORSHIP_RULE, enforceShowRateLimit } from "@/lib/show-rate-limit";
 import { MAX_LOGO_BYTES, detectLogo, safeLogoFilename } from "@/lib/show-logo";
 import { showStripeSecret } from "@/lib/show-stripe";
 import { deliverSponsorshipNotice } from "@/lib/show-fulfill";
@@ -20,6 +21,12 @@ export async function POST(request: Request) {
   if (!requestIsSameOrigin(request.url, request.headers.get("origin"))) {
     return NextResponse.json({ error: "Could not start checkout." }, { status: 403 });
   }
+  const limited = await enforceShowRateLimit({
+    headerList: request.headers,
+    rules: [SPONSORSHIP_RULE],
+    message: SHOW_FORM_LIMIT_MESSAGE,
+  });
+  if (limited) return limited;
   let form: FormData;
   try {
     form = await request.formData();

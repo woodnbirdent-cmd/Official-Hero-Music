@@ -151,6 +151,19 @@ async function applyShowTables(pool: Pool): Promise<void> {
   await pool.query(
     `CREATE INDEX IF NOT EXISTS show_orders_capacity_idx ON show_orders (kind, status, expires_at)`,
   );
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS show_rate_limits (
+       scope text NOT NULL,
+       key text NOT NULL,
+       window_start timestamptz NOT NULL,
+       expires_at timestamptz NOT NULL,
+       count integer NOT NULL,
+       PRIMARY KEY (scope, key)
+     )`,
+  );
+  await pool.query(
+    `CREATE INDEX IF NOT EXISTS show_rate_limits_expires_idx ON show_rate_limits (expires_at)`,
+  );
 }
 
 async function withLockedClient<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {

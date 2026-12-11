@@ -10,30 +10,32 @@ import {
   checkinCookieValue,
   checkinPasswordMatches,
 } from "@/lib/show-checkin";
+import { CHECKIN_LOGIN_RULE, clientIpFromHeaders, readShowRateLimit, takeShowRateLimits } from "@/lib/show-rate-limit";
 import { lookupDoorTickets, redeemTicket } from "@/lib/show-store";
 import type { DoorLookup, RedeemResult } from "@/lib/show-types";
 
-const failures = new Map<string, { count: number; reset: number }>();
-
 async function clientIp(): Promise<string> {
-  const headerList = await headers();
-  return (headerList.get("x-forwarded-for") || "").split(",")[0]?.trim() || "local";
+  return clientIpFromHeaders(await headers());
 }
 
-function limited(ip: string): boolean {
-  const row = failures.get(ip);
-  if (!row || row.reset < Date.now()) return false;
-  return row.count >= 8;
-}
-
-function recordFailure(ip: string): void {
-  const now = Date.now();
-  const row = failures.get(ip);
-  if (!row || row.reset < now) {
-    failures.set(ip, { count: 1, reset: now + 10 * 60 * 1000 });
-    return;
+async function loginLocked(ip: string): Promise<boolean> {
+  try {
+    const current = await readShowRateLimit({ scope: CHECKIN_LOGIN_RULE.scope, key: ip });
+    return current.count >= CHECKIN_LOGIN_RULE.limit;
+  } catch (error) {
+    console.error("Check-in rate limit failed");
+    void error;
+    return false;
   }
-  row.count += 1;
+}
+
+async function recordLoginFailure(ip: string): Promise<void> {
+  try {
+    await takeShowRateLimits({ key: ip, rules: [CHECKIN_LOGIN_RULE] });
+  } catch (error) {
+    console.error("Check-in rate limit failed");
+    void error;
+  }
 }
 
 export async function unlockCheckin(formData: FormData): Promise<void> {
@@ -48,9 +50,9 @@ export async function unlockCheckin(formData: FormData): Promise<void> {
   };
   if (!expected) fail("config");
   const ip = await clientIp();
-  if (limited(ip)) fail("limited");
+  if (await loginLocked(ip)) fail("limited");
   if (!checkinPasswordMatches(password, expected)) {
-    recordFailure(ip);
+    await recordLoginFailure(ip);
     fail("password");
   }
   const jar = await cookies();
