@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { initiateCheckoutParams, trackMetaEvent } from "@/lib/meta-pixel";
 import { SHIRT_SIZES, TICKET_MAX_QUANTITY, TICKET_TIERS, formatDollars } from "@/lib/show-config";
 import type { TicketAvailability } from "@/lib/show-types";
 
@@ -78,12 +79,13 @@ export default function TicketPurchase({
           : "Could not start checkout.";
       if (!response.ok || !url.startsWith("https://")) {
         setError(messageText);
+        setPending(false);
         return;
       }
-      window.location.assign(url);
+      trackMetaEvent("InitiateCheckout", initiateCheckoutParams(subtotal, totalQty));
+      window.setTimeout(() => window.location.assign(url), 300);
     } catch {
       setError("Could not start checkout.");
-    } finally {
       setPending(false);
     }
   }

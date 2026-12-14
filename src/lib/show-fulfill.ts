@@ -96,8 +96,14 @@ export type CheckoutConfirmation =
       quantity: number;
       taxCents: number;
       amountCents: number;
+      currency: string;
     }
   | { status: "pending" | "missing" };
+
+function checkoutCurrency(currency: string | null | undefined): string {
+  const code = (currency || "usd").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : "USD";
+}
 
 /** Confirms a paid Checkout from the success page. The webhook uses the same fulfillment. */
 export async function confirmCheckoutSession(sessionId: string): Promise<CheckoutConfirmation> {
@@ -139,6 +145,7 @@ export async function confirmCheckoutSession(sessionId: string): Promise<Checkou
       quantity: order.quantity,
       taxCents: order.taxCents,
       amountCents: order.amountCents,
+      currency: checkoutCurrency(session.currency),
     };
   } catch (error) {
     console.error("Checkout confirmation failed");

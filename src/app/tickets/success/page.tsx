@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import TicketPurchaseEvent from "@/components/show/TicketPurchaseEvent";
 import { SHOW, formatDollars } from "@/lib/show-config";
 import { confirmCheckoutSession } from "@/lib/show-fulfill";
 
@@ -39,6 +40,13 @@ export default async function TicketSuccessPage({
         </h1>
         <p className="mt-4 text-[#f6efe4]/85">{message}</p>
         {confirmed?.status === "confirmed" && confirmed.kind === "ticket" && (
+          <>
+          <TicketPurchaseEvent
+            sessionId={params.session_id ?? ""}
+            amountCents={confirmed.amountCents}
+            currency={confirmed.currency}
+            quantity={confirmed.quantity}
+          />
           <div className="mt-6 space-y-4 border border-[#f6efe4]/25 p-4 text-sm">
             <dl className="space-y-2">
               <div className="flex justify-between gap-4">
@@ -82,6 +90,7 @@ export default async function TicketSuccessPage({
               </ul>
             )}
           </div>
+          </>
         )}
         <Link
           href="/set-apart"
