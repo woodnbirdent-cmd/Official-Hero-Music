@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Inter, Bebas_Neue } from "next/font/google";
+import Script from "next/script";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ListenBar from "@/components/ListenBar";
+import MetaPixelPageViews from "@/components/MetaPixelPageViews";
 import { SITE } from "@/lib/constants";
+import { metaPixelNoscriptSrc, metaPixelSnippet } from "@/lib/meta-pixel";
 import "./globals.css";
 
 const sans = Inter({
@@ -77,6 +80,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main className="flex-1">{children}</main>
         <Footer />
         <ListenBar />
+        <Script id="meta-pixel" strategy="beforeInteractive">
+          {metaPixelSnippet()}
+        </Script>
+        <noscript>
+          {/* Raw pixel image. next/image does not run when JavaScript is off. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img alt="" height={1} width={1} style={{ display: "none" }} src={metaPixelNoscriptSrc()} />
+        </noscript>
+        <MetaPixelPageViews />
         <Analytics />
       </body>
     </html>

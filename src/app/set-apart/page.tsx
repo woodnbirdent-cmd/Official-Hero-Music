@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { UnifrakturCook } from "next/font/google";
 import Image from "next/image";
+import SetApartViewContent from "@/components/show/SetApartViewContent";
 import SponsorshipForms from "@/components/show/SponsorshipForms";
 import TicketPurchase from "@/components/show/TicketPurchase";
 import VolunteerForm from "@/components/show/VolunteerForm";
@@ -53,6 +54,7 @@ export default async function SetApartPage({
 
   return (
     <div className="bg-[#14060a] text-[#f6efe4]">
+      <SetApartViewContent />
       <div className="mx-auto max-w-6xl px-4 py-10 md:py-14">
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:gap-12">
           <div className="mx-auto w-full max-w-md lg:max-w-none">
